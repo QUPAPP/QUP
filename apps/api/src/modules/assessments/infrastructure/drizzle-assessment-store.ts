@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { EligibleAttempt } from "@qup/adaptive-engine";
 import { type Database, tables } from "@qup/db";
-import { and, asc, count, desc, eq, gt, inArray, max, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, max, ne, type SQL, sql } from "drizzle-orm";
 
 import { DomainError } from "../../../common/errors/domain-error.js";
 import { DATABASE } from "../../../infrastructure/database/database.module.js";
@@ -21,6 +21,7 @@ import type {
   PlannedSessionItem,
   RecordAttemptCommand,
   RecordAttemptResult,
+  ReviewedMistake,
   Session,
   SessionHistoryEntry,
   SessionHistoryQuery,
@@ -28,7 +29,6 @@ import type {
   SessionProgress,
   SessionType,
   StoredAttempt,
-  TrainingMistake,
 } from "../domain/ports.js";
 
 const { assessmentSessions, assessmentItems, questionAttempts } = tables;
@@ -173,6 +173,19 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       .orderBy(desc(assessmentSessions.createdAt));
   }
 
+  inProgressSessions(studentId: string, type: SessionType): Promise<Session[]> {
+    return this.db
+      .select(sessionColumns)
+      .from(assessmentSessions)
+      .where(
+        and(
+          eq(assessmentSessions.studentId, studentId),
+          eq(assessmentSessions.status, "IN_PROGRESS"),
+          eq(assessmentSessions.type, type),
+        ),
+      );
+  }
+
   async items(sessionId: string): Promise<SessionItem[]> {
     const rows = await this.db
       .select({
@@ -257,12 +270,32 @@ export class DrizzleAssessmentStore implements AssessmentStore {
     );
   }
 
-  async trainingMistakes(
+  trainingMistakes(studentId: string, examId: string, limit: number): Promise<ReviewedMistake[]> {
+    return this.mistakes(studentId, examId, sql`s.type = 'ADAPTIVE_TRAINING'`, limit);
+  }
+
+  async reviewedMistake(
     studentId: string,
     examId: string,
+    questionVersionId: string,
+  ): Promise<ReviewedMistake | null> {
+    const [mistake] = await this.mistakes(
+      studentId,
+      examId,
+      sql`i.question_version_id = ${questionVersionId}
+          AND (s.type = 'ADAPTIVE_TRAINING' OR (s.type = 'MOCK_EXAM' AND s.status = 'COMPLETED'))`,
+      1,
+    );
+    return mistake ?? null;
+  }
+
+  /** The latest wrong answer per question among the attempts `scope` selects, newest first. */
+  private async mistakes(
+    studentId: string,
+    examId: string,
+    scope: SQL,
     limit: number,
-    questionVersionId: string | null = null,
-  ): Promise<TrainingMistake[]> {
+  ): Promise<ReviewedMistake[]> {
     const rows = await this.db.execute<{
       question_version_id: string;
       adaptive_decision_id: string | null;
@@ -292,10 +325,9 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         JOIN assessment_sessions s ON s.id = i.session_id
         WHERE s.student_id = ${studentId}
           AND s.exam_id = ${examId}
-          AND s.type = 'ADAPTIVE_TRAINING'
+          AND ${scope}
           AND a.result_type = 'ANSWERED'
           AND a.is_correct = false
-          AND (${questionVersionId}::uuid IS NULL OR i.question_version_id = ${questionVersionId}::uuid)
         ORDER BY i.question_version_id, a.finalized_at DESC
       ) latest
       ORDER BY answered_at DESC, question_version_id
@@ -621,7 +653,10 @@ export class DrizzleAssessmentStore implements AssessmentStore {
     });
   }
 
-  /** §9 repeat factor: when this student last answered any version of the same question. */
+  /**
+   * §9 repeat factor: when this student last answered any version of the same
+   * question. A skip gave no evidence (§10), so it is not an earlier answer.
+   */
   private async previousAttemptAt(
     executor: DbExecutor,
     command: RecordAttemptCommand,
@@ -634,6 +669,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       .where(
         and(
           eq(questionAttempts.studentId, command.studentId),
+          ne(questionAttempts.resultType, "SKIPPED"),
           inArray(assessmentItems.questionVersionId, [...command.evidence.questionVersionIds]),
         ),
       );

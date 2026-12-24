@@ -292,15 +292,23 @@ describe("what is not mailed", () => {
     }
     expect(await deliveriesOf(phoneOnly.id)).toEqual([]);
   });
+});
 
-  it("skips quietly, and does not pile up failures, while email is not configured", async () => {
+describe("while email is not configured", () => {
+  it("leaves what is owed in the outbox, and mails it once email is configured", async () => {
     const student = await user("unconfigured");
-    const event = await owe({ kind: "PASSWORD_CHANGED", userId: student.id });
+    const paymentId = await payment(student.id, "SUCCEEDED");
+    const event = await owe({ kind: "PAYMENT_RECEIPT", userId: student.id, paymentId });
 
     await relayWithoutEmail.drain();
 
-    expect(await eventOf(event)).toMatchObject({ status: "PUBLISHED", attempts: 0 });
+    expect(await eventOf(event)).toEqual({ status: "PENDING", attempts: 0 });
     expect(await deliveriesOf(student.id)).toEqual([]);
     expect(sndr.to(student.email)).toHaveLength(0);
+
+    // The same event, once a worker that can send runs.
+    await relay.drain();
+    expect(sndr.to(student.email)).toHaveLength(1);
+    expect(await eventOf(event)).toMatchObject({ status: "PUBLISHED" });
   });
 });

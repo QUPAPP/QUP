@@ -1,4 +1,5 @@
 import type { PreliminaryResultReport } from "../application/assessments.service.js";
+import { PRELIMINARY_RESULT_DEFAULTS } from "../domain/assessment-config.js";
 import type {
   DiagnosticLevel,
   StrengthRating,
@@ -19,6 +20,14 @@ const LEVEL_LABELS: Record<DiagnosticLevel, string> = {
   GOOD: "جيد",
   ADVANCED: "متقدم",
 };
+
+const toLevelView = (level: DiagnosticLevel) => ({ code: level, label: LEVEL_LABELS[level] });
+
+/**
+ * The whole scale, lowest level first. Admins can move the boundaries, never
+ * the levels or their order (settings validates it), so the defaults name them.
+ */
+const LEVEL_SCALE = PRELIMINARY_RESULT_DEFAULTS.levels.map((band) => toLevelView(band.level));
 
 const RATING_LABELS: Record<StrengthRating | WeaknessRating, string> = {
   VERY_GOOD: "جيد جدًا",
@@ -47,7 +56,9 @@ export function toPreliminaryResultView(report: PreliminaryResultReport) {
       total: report.score.total,
       percentage: report.score.percentage,
     },
-    level: { code: report.level, label: LEVEL_LABELS[report.level] },
+    level: toLevelView(report.level),
+    // Where the level sits among the five. The percentage boundaries stay on the server.
+    levels: LEVEL_SCALE,
     strengths: report.strengths.map(toSkillView),
     weaknesses: report.weaknesses.map(toSkillView),
     // The invitation to subscribe is for students who have not: null once they have access.

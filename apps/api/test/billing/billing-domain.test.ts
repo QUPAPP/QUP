@@ -6,6 +6,7 @@ import {
   type EntitlementWindow,
   isInForce,
   nextEntitlementPeriod,
+  periodsPulledForward,
 } from "../../src/modules/billing/domain/entitlement-period.js";
 import {
   isSupportedCurrency,
@@ -183,6 +184,60 @@ describe("the period of a new grant", () => {
   it("ignores access that has ended or was revoked", () => {
     const existing = [window(1, 5), window(1, 20, "REVOKED")];
     expect(nextEntitlementPeriod({ now: NOW, durationDays: 30, existing }).startsAt).toEqual(NOW);
+  });
+});
+
+describe("what was queued behind access that is taken back", () => {
+  const entitlement = (id: string, from: number, to: number | null, status?: "REVOKED") => ({
+    id,
+    ...window(from, to, status),
+  });
+
+  it("starts now when nothing is left in front of it, keeping its duration", () => {
+    const existing = [entitlement("refunded", 1, 20, "REVOKED"), entitlement("queued", 20, 50)];
+    expect(periodsPulledForward({ now: NOW, existing })).toEqual([
+      { id: "queued", startsAt: NOW, endsAt: day(40) },
+    ]);
+  });
+
+  it("queues behind the access that remains", () => {
+    const existing = [
+      entitlement("current", 1, 15),
+      entitlement("refunded", 15, 30, "REVOKED"),
+      entitlement("queued", 30, 50),
+    ];
+    expect(periodsPulledForward({ now: NOW, existing })).toEqual([
+      { id: "queued", startsAt: day(15), endsAt: day(35) },
+    ]);
+  });
+
+  it("moves a whole queue, in order, without gaps or overlaps", () => {
+    const existing = [
+      entitlement("third", 40, null),
+      entitlement("refunded", 1, 20, "REVOKED"),
+      entitlement("second", 30, 40),
+      entitlement("first", 20, 30),
+    ];
+    expect(periodsPulledForward({ now: NOW, existing })).toEqual([
+      { id: "first", startsAt: NOW, endsAt: day(20) },
+      { id: "second", startsAt: day(20), endsAt: day(30) },
+      { id: "third", startsAt: day(30), endsAt: null },
+    ]);
+  });
+
+  it("moves nothing that already started, is over, was revoked, or is already in place", () => {
+    const existing = [
+      entitlement("over", 1, 5),
+      entitlement("current", 1, 15),
+      entitlement("next", 15, 25),
+      entitlement("revoked", 30, 40, "REVOKED"),
+    ];
+    expect(periodsPulledForward({ now: NOW, existing })).toEqual([]);
+  });
+
+  it("never puts a start back, even if periods overlap", () => {
+    const existing = [entitlement("current", 1, 30), entitlement("overlapping", 20, 40)];
+    expect(periodsPulledForward({ now: NOW, existing })).toEqual([]);
   });
 });
 

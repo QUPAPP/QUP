@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -300,5 +301,162 @@ describe("structured import", () => {
       mapping: { stem: "question", options: ["a", "b"], correctAnswer: "answer", skill: "skill" },
     });
     expect(processed.json<Batch>().totals).toMatchObject({ valid: 1, invalid: 0 });
+  });
+
+  const processed = async (batchId: string, mapping: object) =>
+    (
+      await call(manager.token, "POST", `/admin/imports/${batchId}/process`, {
+        taxonomyVersionId: exam.versionId,
+        mapping,
+      })
+    ).json<Batch>();
+  const createDrafts = async (batchId: string) => {
+    const response = await call(manager.token, "POST", `/admin/imports/${batchId}/create-drafts`);
+    expect(response.statusCode).toBe(200);
+    return response.json<Batch & { remainingDrafts: number }>();
+  };
+  const FULL_MAPPING = {
+    code: "code",
+    passage: "passage",
+    image: "image",
+    imageAlt: "image_alt",
+    stem: "stem",
+    options: ["a", "b"],
+    correctAnswer: "answer",
+    skill: "skill",
+  };
+
+  it("imports codes, shared passages and uploaded images", async () => {
+    // The smallest valid PNG: one transparent pixel.
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const sha256 = createHash("sha256").update(png).digest("hex");
+    const asset = await call(manager.token, "POST", "/admin/question-assets", {
+      contentBase64: png.toString("base64"),
+    });
+    const assetId = asset.json<{ id: string }>().id;
+
+    const base = { a: "نعم", b: "لا", answer: "A", skill: "QUANT-S1" };
+    const [one, two] = ["نص القطعة الأولى", "نص القطعة الثانية"];
+    const rows = [
+      { ...base, code: "e2e-imp-1", passage: one, stem: "ما فكرة النص؟" },
+      { ...base, code: "E2E-IMP-2", passage: one, stem: "ما غرض الكاتب؟" },
+      // The same question about another passage is another question.
+      { ...base, code: "E2E-IMP-3", passage: two, stem: "ما فكرة النص؟" },
+      { ...base, code: "E2E-IMP-4", stem: "كم ضلعًا للشكل؟", image: sha256, image_alt: "مثلث" },
+      { ...base, code: "E2E-IMP-5", stem: "ما اللون؟", image: "b".repeat(64), image_alt: "دائرة" },
+      { ...base, code: "E2E-IMP-1", stem: "سؤال آخر برمز مكرر" },
+    ];
+    const file = JSON.stringify(rows);
+    const batch = (await upload(manager.token, "full.json", file)).json<Batch>();
+    expect(batch.suggestedMapping).toEqual(FULL_MAPPING);
+    expect((await processed(batch.id, FULL_MAPPING)).totals).toMatchObject({
+      valid: 4,
+      invalid: 1,
+      duplicate: 1,
+      errors: { IMAGE_NOT_UPLOADED: 1, DUPLICATE_CODE_IN_FILE: 1 },
+    });
+    expect(await createDrafts(batch.id)).toMatchObject({
+      status: "COMPLETED",
+      remainingDrafts: 0,
+      totals: { imported: 4 },
+    });
+
+    const drafts = await e2eSql<{ stable_code: string; passage: string | null; stem: unknown }[]>`
+      SELECT q.stable_code, p.id AS passage, qv.stem_content AS stem
+      FROM questions q
+      JOIN question_versions qv ON qv.question_id = q.id
+      LEFT JOIN question_passages p ON p.id = qv.passage_id
+      WHERE q.stable_code LIKE 'E2E-IMP-%' ORDER BY q.stable_code`;
+    expect(drafts.map((d) => d.stable_code)).toEqual([
+      "E2E-IMP-1",
+      "E2E-IMP-2",
+      "E2E-IMP-3",
+      "E2E-IMP-4",
+    ]);
+    expect(drafts[0]?.passage).toEqual(expect.any(String));
+    expect(drafts[1]?.passage).toBe(drafts[0]?.passage);
+    expect(drafts[2]?.passage).not.toBe(drafts[0]?.passage);
+    expect(drafts[3]?.passage).toBeNull();
+    expect(drafts[3]?.stem).toEqual({
+      blocks: [
+        { type: "image", assetId, alt: "مثلث" },
+        { type: "text", text: "كم ضلعًا للشكل؟" },
+      ],
+    });
+
+    // The same file again: every question is already in the bank, by its code.
+    const again = (await upload(manager.token, "full.json", file)).json<Batch>();
+    expect((await processed(again.id, FULL_MAPPING)).totals).toMatchObject({
+      valid: 0,
+      errors: { DUPLICATE_CODE_IN_BANK: 5 },
+    });
+    const [duplicate] = await items(again.id, "DUPLICATE");
+    expect(duplicate?.duplicateOfQuestionId).toEqual(expect.any(String));
+    // A repeated code is not a judgement call: the bank holds each code once.
+    const include = await call(
+      manager.token,
+      "POST",
+      `/admin/import-items/${duplicate?.id}/resolve`,
+      { action: "INCLUDE" },
+    );
+    expect(errorOf(include).code).toBe("IMPORT_ITEM_NOT_RESOLVABLE");
+  });
+
+  it("creates the draft of a row whose earlier import was cut off, and never twice", async () => {
+    const rows = [
+      { stem: "سؤال انقطع استيراده", a: "نعم", b: "لا", answer: "A", skill: "QUANT-S1" },
+      { stem: "سؤال كُتبت مسودته فقط", a: "نعم", b: "لا", answer: "B", skill: "QUANT-S1" },
+    ];
+    const mapping = {
+      stem: "stem",
+      options: ["a", "b"],
+      correctAnswer: "answer",
+      skill: "skill",
+    };
+    const batch = (await upload(manager.token, "cut.json", JSON.stringify(rows))).json<Batch>();
+    await processed(batch.id, mapping);
+    // First row: claimed, then the server stopped before writing its draft.
+    await e2eSql`
+      UPDATE import_items SET status = 'IMPORTED'
+      WHERE batch_id = ${batch.id} AND source_locator = 'row 2'`;
+    expect(await createDrafts(batch.id)).toMatchObject({ totals: { imported: 2 } });
+    // Second row: its draft was written, then the server stopped before recording it.
+    await e2eSql`
+      UPDATE import_items SET resulting_question_version_id = NULL
+      WHERE batch_id = ${batch.id} AND source_locator = 'row 3'`;
+    await createDrafts(batch.id);
+
+    const imported = await items(batch.id, "IMPORTED");
+    expect(imported.every((item) => item.resultingQuestionVersionId !== null)).toBe(true);
+    const [count] = await e2eSql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM question_versions
+      WHERE stem_content::text LIKE '%سؤال انقطع استيراده%'
+         OR stem_content::text LIKE '%سؤال كُتبت مسودته فقط%'`;
+    expect(count?.n).toBe(2);
+  });
+
+  it("writes a large file's drafts over several calls", async () => {
+    const lines = Array.from({ length: 104 }, (_, n) => `سؤال كبير رقم ${n},نعم,لا,أ,QUANT-S1`);
+    const csv = ["السؤال,الخيار أ,الخيار ب,الإجابة الصحيحة,المهارة", ...lines].join("\n");
+    const batch = (await upload(manager.token, "large.csv", csv)).json<Batch>();
+    await processed(batch.id, {
+      stem: "السؤال",
+      options: ["الخيار أ", "الخيار ب"],
+      correctAnswer: "الإجابة الصحيحة",
+      skill: "المهارة",
+    });
+    expect(await createDrafts(batch.id)).toMatchObject({
+      status: "READY_FOR_REVIEW",
+      remainingDrafts: 4,
+      totals: { imported: 100, valid: 4 },
+    });
+    expect(await createDrafts(batch.id)).toMatchObject({
+      status: "COMPLETED",
+      remainingDrafts: 0,
+      totals: { imported: 104, valid: 0 },
+    });
   });
 });

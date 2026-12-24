@@ -292,6 +292,7 @@ export class AssessmentsService implements StudentMistakes, StudentItems, TimedE
       };
     }
 
+    await this.assertTrainingAccess(session);
     const items = await this.store.items(sessionId);
     const item = items.find((i) => i.id === itemId);
     if (!item) throw new AssessmentItemNotFound();
@@ -532,18 +533,13 @@ export class AssessmentsService implements StudentMistakes, StudentItems, TimedE
    * When nothing is left to train, the session ends here.
    */
   private async trainingItem(session: Session): Promise<CurrentItem> {
+    await this.assertTrainingAccess(session);
     let items = await this.store.items(session.id);
     let pending = items.find((i) => i.attempt === null);
     const finalized = () => items.filter((i) => i.attempt !== null).length;
     const planned = session.plannedItemCount ?? 0;
 
     if (!pending && session.status === "IN_PROGRESS" && finalized() < planned) {
-      // Access is checked again for every new item, not only at the start: a
-      // session opened while subscribed must not keep serving the bank after
-      // the subscription ends.
-      if (!(await this.access.hasExamAccess(session.studentId, session.examId))) {
-        throw new TrainingRequiresAccess();
-      }
       const decision = await this.adaptive.decide({
         studentId: session.studentId,
         examId: session.examId,
@@ -586,6 +582,18 @@ export class AssessmentsService implements StudentMistakes, StudentItems, TimedE
     };
   }
 
+  /**
+   * Access is checked at every step of open training, not only at the start: a
+   * session opened while subscribed must not keep serving the bank after the
+   * subscription ends. Ending it (`complete`) needs no access.
+   */
+  private async assertTrainingAccess(session: Session): Promise<void> {
+    if (session.type !== "ADAPTIVE_TRAINING" || session.status !== "IN_PROGRESS") return;
+    if (!(await this.access.hasExamAccess(session.studentId, session.examId))) {
+      throw new TrainingRequiresAccess();
+    }
+  }
+
   /** STUDENT_ITEMS: an item of the student's own session, once it was shown to them. */
   async shownItem(
     studentId: string,
@@ -599,19 +607,18 @@ export class AssessmentsService implements StudentMistakes, StudentItems, TimedE
     return { examId: session.examId, questionVersionId: item.questionVersionId };
   }
 
-  /** TIMED_EXAMS: a started mock exam of this exam whose clock is still running. */
-  async mockExamRunning(studentId: string, examId: string): Promise<boolean> {
-    const sessions = await this.store.sessionsFor(studentId, examId, "MOCK_EXAM");
+  /** TIMED_EXAMS: a started mock exam, of any exam, whose clock is still running. */
+  async mockExamRunning(studentId: string): Promise<boolean> {
+    const sessions = await this.store.inProgressSessions(studentId, "MOCK_EXAM");
     const now = new Date();
     for (const session of sessions) {
-      if (session.status !== "IN_PROGRESS") continue;
       const deadline = await this.deadlineOf(session, await this.store.progress(session.id));
       if (!isPastDeadline(deadline, now)) return true;
     }
     return false;
   }
 
-  /** STUDENT_MISTAKES: one question's latest wrong training answer, with its answer key. */
+  /** STUDENT_MISTAKES: the latest wrong answer on one question the student has seen corrected. */
   async mistakeOf(
     studentId: string,
     examId: string,
@@ -620,7 +627,7 @@ export class AssessmentsService implements StudentMistakes, StudentItems, TimedE
     if (!(await this.access.hasExamAccess(studentId, examId))) {
       throw new TrainingRequiresAccess();
     }
-    const [mistake] = await this.store.trainingMistakes(studentId, examId, 1, questionVersionId);
+    const mistake = await this.store.reviewedMistake(studentId, examId, questionVersionId);
     if (!mistake) return null;
     const [question, targets] = await Promise.all([
       this.question(mistake.questionVersionId),
@@ -630,6 +637,7 @@ export class AssessmentsService implements StudentMistakes, StudentItems, TimedE
       questionVersionId: mistake.questionVersionId,
       answeredAt: mistake.answeredAt,
       skillName: targets.get(mistake.adaptiveDecisionId ?? "")?.skillName ?? null,
+      passage: question.passage?.content ?? null,
       stem: question.stem,
       options: [...question.options]
         .sort((a, b) => a.displayOrder - b.displayOrder)

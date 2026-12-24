@@ -60,9 +60,17 @@ export interface QuestionListFilter {
   /** Status of each question's newest version. */
   status?: QuestionVersionStatus | undefined;
   taxonomyVersionId?: string | undefined;
+  /** The skill the newest version primarily measures, itself or through a subskill. */
+  skillId?: string | undefined;
+  /** Part of the stable code or of the newest version's stem. */
+  search?: string | undefined;
+  /** CODE keeps a file's questions, and the questions of one passage, together. */
+  order: QuestionListOrder;
   limit: number;
   offset: number;
 }
+
+export type QuestionListOrder = "NEWEST" | "CODE";
 
 export interface QuestionListItem {
   id: string;

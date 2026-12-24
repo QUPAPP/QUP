@@ -2,7 +2,11 @@ import { z } from "zod";
 
 import { decimal } from "../../../common/validation/schemas.js";
 import { ASSET_LIMITS } from "../domain/question-assets.js";
-import { DEFAULT_ATTRIBUTION_WEIGHT, type DraftContent } from "../domain/question-content.js";
+import {
+  DEFAULT_ATTRIBUTION_WEIGHT,
+  type DraftContent,
+  QUESTION_CODE_PATTERN,
+} from "../domain/question-content.js";
 
 /**
  * Request bodies for the question bank. Strict objects throughout.
@@ -87,7 +91,7 @@ export const createQuestionBody = z.strictObject({
   stableCode: z
     .string()
     .trim()
-    .regex(/^[A-Z0-9][A-Z0-9_.-]{1,63}$/, "must be 2–64 of A–Z, 0–9, _ . -")
+    .regex(QUESTION_CODE_PATTERN, "must be 2–64 of A–Z, 0–9, _ . -")
     .optional(),
   content: draftContentBody,
 });
@@ -111,10 +115,24 @@ const PAGE_LIMIT_MAX = 100;
 export const listQuestionsQuery = z.strictObject({
   status: z.enum(["DRAFT", "UNDER_REVIEW", "APPROVED", "PUBLISHED", "ARCHIVED"]).optional(),
   taxonomyVersionId: z.uuid().optional(),
+  skillId: z.uuid().optional(),
+  search: z.string().trim().min(1).max(200).optional(),
+  order: z.enum(["NEWEST", "CODE"]).default("NEWEST"),
   limit: z.coerce.number().int().min(1).max(PAGE_LIMIT_MAX).default(PAGE_LIMIT_DEFAULT),
   offset: z.coerce.number().int().min(0).default(0),
 });
 export type ListQuestionsQuery = z.output<typeof listQuestionsQuery>;
+
+const BULK_MAX = 100;
+
+export const bulkVersionsBody = z.strictObject({
+  versionIds: z
+    .array(z.uuid())
+    .min(1)
+    .max(BULK_MAX)
+    .refine((ids) => new Set(ids).size === ids.length, "must not repeat a version"),
+});
+export type BulkVersionsBody = z.output<typeof bulkVersionsBody>;
 
 /** Boundary → domain: fills defaults so the domain never sees an absent weight or order. */
 export function toDraftContent(body: DraftContentBody): DraftContent {

@@ -10,7 +10,7 @@ import {
   standingSummary,
 } from "../../mastery/mastery.contract.js";
 import { DASHBOARD_DEFAULTS } from "../domain/assessment-config.js";
-import { type NextStep, nextStep } from "../domain/next-step.js";
+import { type NextStep, nextStep, resumableSession } from "../domain/next-step.js";
 import { ASSESSMENT_STORE, type AssessmentStore } from "../domain/ports.js";
 import { FullReassessmentService } from "./full-reassessment.service.js";
 
@@ -58,7 +58,10 @@ export class StudentDashboardService {
 
         const completed = (type: string) =>
           activity.completed.some((c) => c.examId === exam.id && c.type === type);
-        const open = activity.open.find((session) => session.examId === exam.id) ?? null;
+        const open = resumableSession(
+          activity.open.filter((session) => session.examId === exam.id),
+          hasAccess,
+        );
         const standing = hasAccess ? await this.standings.standing(studentId, exam.id) : null;
         // Only asked when it could be the next step: paid, diagnosed, nothing open.
         const reDiagnostic =

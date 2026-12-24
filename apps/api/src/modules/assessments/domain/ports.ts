@@ -99,7 +99,8 @@ export interface RecordAttemptCommand {
    * Mastery evidence to apply in the same transaction as the attempt
    * (ARCHITECTURE.md §7–§8): the attempt and its evidence commit together, or
    * neither does. The store supplies the transaction time and when the
-   * student last answered the same logical question (repeat factor, §9).
+   * student last answered (not skipped) the same logical question (repeat
+   * factor, §9).
    */
   evidence: {
     questionId: string;
@@ -119,8 +120,10 @@ export interface PlannedSessionItem {
   questionVersionId: string;
 }
 
-export interface TrainingMistake {
+/** A wrong answer the student has already seen the correction of. */
+export interface ReviewedMistake {
   questionVersionId: string;
+  /** The decision that chose the question (training); null in a mock exam. */
   adaptiveDecisionId: string | null;
   chosenKeys: string[];
   answeredAt: Date;
@@ -145,6 +148,8 @@ export interface AssessmentStore {
   }>;
   /** Newest first. */
   sessionsFor(studentId: string, examId: string, type: SessionType): Promise<Session[]>;
+  /** The student's IN_PROGRESS sessions of a type, whatever the exam. */
+  inProgressSessions(studentId: string, type: SessionType): Promise<Session[]>;
   /** Items in order, each with its attempt if finalized. */
   items(sessionId: string): Promise<SessionItem[]>;
   progress(sessionId: string): Promise<SessionProgress>;
@@ -154,13 +159,18 @@ export interface AssessmentStore {
   answeredQuestionVersionIds(studentId: string, examId: string): Promise<string[]>;
   /** The options chosen on each answered item of the session, by item id. */
   chosenKeys(sessionId: string): Promise<Map<string, string[]>>;
-  /** The latest wrong training answer per question, newest first; optionally one question only. */
-  trainingMistakes(
+  /** The latest wrong training answer per question, newest first. */
+  trainingMistakes(studentId: string, examId: string, limit: number): Promise<ReviewedMistake[]>;
+  /**
+   * The latest wrong answer on one question in training or in a COMPLETED mock
+   * exam. A running mock exam, a diagnostic or a reassessment never counts:
+   * the student has not been shown that answer key.
+   */
+  reviewedMistake(
     studentId: string,
     examId: string,
-    limit: number,
-    questionVersionId?: string | null,
-  ): Promise<TrainingMistake[]>;
+    questionVersionId: string,
+  ): Promise<ReviewedMistake | null>;
   /** Answered (not skipped) attempts in the student's sessions of a type, recorded after `since`. */
   answeredAttemptsSince(
     studentId: string,

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { type AiCompletionRequest, FakeAiProvider } from "@qup/ai-gateway";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -321,6 +322,42 @@ describe("the study chat", () => {
     });
   });
 
+  it("never answers from the library's model exams, which may hold live questions", async () => {
+    const student = await register("kc-examples");
+    await subscribe(student.id, exam.examId);
+    await addEntry({
+      taxonomyVersionId: exam.versionId,
+      nodeId: null,
+      kind: "EXAMPLE",
+      title: "نموذج اختبار سابق",
+      content: "ما مرادف كلمة الغضنفر؟ الإجابة الصحيحة: الأسد.",
+    });
+    prompts.length = 0;
+    const asked = await call(app, student.token, "POST", `/exams/${exam.examId}/ai-chat`, {
+      message: "ما مرادف كلمة الغضنفر؟",
+    });
+    expect(asked.statusCode, asked.payload).toBe(200);
+    expect(asked.json()).toMatchObject({ sources: [] });
+    expect(prompts.at(-1)?.prompt).not.toContain("الأسد");
+  });
+
+  it("needs an exam students can take, before any call to the model", async () => {
+    const student = await register("kc-no-exam");
+    const retired = await liveExam(1);
+    await e2eSql`UPDATE exams SET status = 'ARCHIVED' WHERE id = ${retired.examId}`;
+    const draft = await liveExam(1);
+    await e2eSql`UPDATE exams SET status = 'DRAFT' WHERE id = ${draft.examId}`;
+    prompts.length = 0;
+    for (const examId of [randomUUID(), retired.examId, draft.examId]) {
+      const refused = await call(app, student.token, "POST", `/exams/${examId}/ai-chat`, {
+        message: "مرحبا",
+      });
+      expect(refused.statusCode, refused.payload).toBe(404);
+      expect(errorCode(refused)).toBe("EXAM_NOT_AVAILABLE");
+    }
+    expect(prompts).toEqual([]);
+  });
+
   it("stops at the daily allowance, even after the chat is cleared", async () => {
     const student = await register("kc-limit");
     await subscribe(student.id, exam.examId);
@@ -382,6 +419,12 @@ describe("the study chat", () => {
     const closed = await call(app, student.token, "POST", url, { message: "ما إجابة السؤال؟" });
     expect(closed.statusCode).toBe(422);
     expect(errorCode(closed)).toBe("AI_CHAT_CLOSED_DURING_EXAM");
+    // Another exam's chat would solve the same live questions.
+    const elsewhere = await liveExam(1);
+    const elsewhereUrl = `/exams/${elsewhere.examId}/ai-chat`;
+    const alsoClosed = await call(app, student.token, "POST", elsewhereUrl, { message: "وهنا؟" });
+    expect(alsoClosed.statusCode).toBe(422);
+    expect(errorCode(alsoClosed)).toBe("AI_CHAT_CLOSED_DURING_EXAM");
 
     // When the clock has run out, the chat opens again.
     await e2eSql`

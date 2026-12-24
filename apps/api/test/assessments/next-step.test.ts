@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { type NextStepInput, nextStep } from "../../src/modules/assessments/domain/next-step.js";
+import {
+  type NextStepInput,
+  nextStep,
+  resumableSession,
+} from "../../src/modules/assessments/domain/next-step.js";
 
 /** UI_BRAND.md "Primary CTA = next recommended learning action"; OPEN_QUESTIONS.md #12f. */
 
@@ -65,5 +69,22 @@ describe("next step", () => {
     ],
   ] as const)("%s", (_name, overrides, expected) => {
     expect(nextStep({ ...base, ...overrides })).toEqual(expected);
+  });
+});
+
+describe("the session to resume", () => {
+  const training = { id: "t1", type: "ADAPTIVE_TRAINING" as const };
+  const mini = { id: "m1", type: "MINI_DIAGNOSTIC" as const };
+  const mock = { id: "x1", type: "MOCK_EXAM" as const };
+
+  it.each([
+    ["the newest one with access", [training, mini], true, training],
+    ["never a training session once access ended", [training], false, null],
+    ["an older session behind a lapsed training one", [training, mini], false, mini],
+    // Planned up front and paid for when it started: it can still be finished (#9a, #12g).
+    ["any other session, even without access", [mock], false, mock],
+    ["none when nothing is open", [], true, null],
+  ] as const)("is %s", (_name, open, hasAccess, expected) => {
+    expect(resumableSession(open, hasAccess)).toEqual(expected);
   });
 });

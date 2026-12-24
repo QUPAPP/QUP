@@ -42,6 +42,10 @@ type UploadBody = z.output<typeof uploadBody>;
 const processBody = z.strictObject({
   taxonomyVersionId: z.uuid(),
   mapping: z.strictObject({
+    code: column.optional(),
+    passage: column.optional(),
+    image: column.optional(),
+    imageAlt: column.optional(),
     stem: column,
     options: z.array(column).min(2).max(MAX_OPTIONS),
     correctAnswer: column,
@@ -172,8 +176,13 @@ export class AdminImportsController {
 
   @Post("imports/:id/create-drafts")
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Turn every valid row into a DRAFT question with provenance." })
+  @ApiOperation({
+    summary: "Turn valid rows into DRAFT questions with provenance, up to 100 per call.",
+    description:
+      "Repeat the call until `remainingDrafts` is 0. Repeating never imports a row twice.",
+  })
   async createDrafts(@Param("id", uuid) id: string, @Req() request: FastifyRequest) {
-    return toBatchView(await this.imports.createDrafts(id, actorFrom(request)));
+    const { batch, remainingDrafts } = await this.imports.createDrafts(id, actorFrom(request));
+    return { ...toBatchView(batch), remainingDrafts };
   }
 }

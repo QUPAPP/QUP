@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { type AiCompletionRequest, FakeAiProvider } from "@qup/ai-gateway";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { AI_PROVIDER } from "../../src/modules/ai/ai.contract.js";
 import {
   deleteE2eUsers,
   E2E_DATABASE_URL,
@@ -12,7 +14,7 @@ import { type LiveExam, liveExam } from "../support/live-exam.js";
 import { TERMS_VERSION } from "../support/terms.js";
 import { buildTestApp, testConfig } from "../support/test-app.js";
 
-/** AI_INTEGRATION.md "Student Explanation": a student's own wrong training answer, explained. */
+/** AI_INTEGRATION.md "Student Explanation": a student's own wrong answer, explained. */
 
 const COOKIE = "qup_session";
 const PASSWORD = "tutor passphrase";
@@ -110,6 +112,31 @@ async function studentWithMistake(exam: LiveExam, label: string) {
   };
 }
 
+/** Starts a planned session (mock exam, diagnostic) and answers its first question wrong. */
+async function wrongAnswerIn(student: Student, exam: LiveExam, kind: string) {
+  const created = await call(
+    app,
+    student.token,
+    "POST",
+    `/exams/${exam.examId}/assessments/${kind}`,
+  );
+  expect(created.statusCode, created.payload).toBe(201);
+  const sessionId = created.json<{ id: string }>().id;
+  await call(app, student.token, "POST", `/assessments/${sessionId}/start`);
+  const current = (
+    await call(app, student.token, "GET", `/assessments/${sessionId}/current-item`)
+  ).json<{ item: { id: string; question: { questionVersionId: string } } }>();
+  const answered = await call(
+    app,
+    student.token,
+    "POST",
+    `/assessments/${sessionId}/items/${current.item.id}/answer`,
+    { answer: { optionKey: WRONG } },
+  );
+  expect(answered.statusCode, answered.payload).toBe(200);
+  return { sessionId, questionVersionId: current.item.question.questionVersionId };
+}
+
 beforeAll(async () => {
   await purgeE2eCatalog();
   await deleteE2eUsers();
@@ -176,6 +203,85 @@ describe("personalised explanations of a student's mistakes", () => {
     expect(foreign.statusCode).toBe(403);
     expect(errorCode(foreign)).toBe("AI_REQUIRES_SUBSCRIPTION");
     expect((await call(app, null, "POST", url)).statusCode).toBe(401);
+  });
+
+  it("explains a wrong mock exam answer once the exam is over, never while it runs", async () => {
+    const exam = await liveExam(3);
+    const student = await register(app, "tutor-mock");
+    await e2eSql`
+      INSERT INTO entitlements (student_id, exam_id, source, starts_at)
+      VALUES (${student.id}, ${exam.examId}, 'ADMIN', now() - interval '1 day')`;
+    const { sessionId, questionVersionId } = await wrongAnswerIn(student, exam, "mock-exam");
+    const url = `/exams/${exam.examId}/mistakes/${questionVersionId}/ai-explanation`;
+
+    // A running mock exam reveals nothing, so its mistakes are not explained yet.
+    const running = await call(app, student.token, "POST", url);
+    expect(running.statusCode).toBe(404);
+    expect(errorCode(running)).toBe("MISTAKE_NOT_FOUND");
+
+    await call(app, student.token, "POST", `/assessments/${sessionId}/complete`);
+    const finished = await call(app, student.token, "POST", url);
+    expect(finished.statusCode, finished.payload).toBe(200);
+    expect(finished.json()).toMatchObject({ explanation: { cached: false } });
+    // The mistakes review stays a review of training answers.
+    expect(
+      (await call(app, student.token, "GET", `/exams/${exam.examId}/mistakes`)).json(),
+    ).toEqual({ items: [] });
+  });
+
+  it("never explains a diagnostic answer, whose key the student has not seen", async () => {
+    const exam = await liveExam(1);
+    const student = await register(app, "tutor-diagnostic");
+    await e2eSql`
+      INSERT INTO entitlements (student_id, exam_id, source, starts_at)
+      VALUES (${student.id}, ${exam.examId}, 'ADMIN', now() - interval '1 day')`;
+    const { questionVersionId } = await wrongAnswerIn(student, exam, "mini-diagnostic");
+    const refused = await call(
+      app,
+      student.token,
+      "POST",
+      `/exams/${exam.examId}/mistakes/${questionVersionId}/ai-explanation`,
+    );
+    expect(refused.statusCode).toBe(404);
+    expect(errorCode(refused)).toBe("MISTAKE_NOT_FOUND");
+  });
+
+  it("shows the model the reading passage the question is about", async () => {
+    const prompts: AiCompletionRequest[] = [];
+    const fake = new FakeAiProvider();
+    const recording = {
+      name: "fake",
+      complete: (request: AiCompletionRequest, signal: AbortSignal) => {
+        prompts.push(request);
+        return fake.complete(request, signal);
+      },
+    };
+    ({ app: other } = await buildTestApp({
+      config: config(),
+      overrides: [{ provide: AI_PROVIDER, useValue: recording }],
+    }));
+    const exam = await liveExam(10);
+    const { student, wrongQuestion } = await studentWithMistake(exam, "tutor-passage");
+    const content = { blocks: [{ type: "text", text: "تنمو النخلة في الواحات." }] };
+    await e2eSql.begin(async (tx) => {
+      // Published versions are frozen by trigger; this fixture is attached after publishing.
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`
+        WITH passage AS (
+          INSERT INTO question_passages (title, content, created_by)
+          VALUES ('النخلة', ${tx.json(content)}, ${student.id}) RETURNING id)
+        UPDATE question_versions SET passage_id = (SELECT id FROM passage)
+        WHERE id = ${wrongQuestion}`;
+    });
+
+    const explained = await call(
+      other,
+      student.token,
+      "POST",
+      `/exams/${exam.examId}/mistakes/${wrongQuestion}/ai-explanation`,
+    );
+    expect(explained.statusCode, explained.payload).toBe(200);
+    expect(prompts.at(-1)?.prompt).toContain("<passage>تنمو النخلة في الواحات.</passage>");
   });
 
   it("is for subscribers: an ended subscription ends the explanations", async () => {

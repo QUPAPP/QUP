@@ -32,6 +32,8 @@ export const AuditAction = {
   PlanRetired: "plan.retire",
   EntitlementGranted: "entitlement.grant",
   EntitlementRevoked: "entitlement.revoke",
+  /** A period that had not started moved earlier, because the one before it was taken back. */
+  EntitlementRescheduled: "entitlement.reschedule",
   PaymentSettled: "payment.settle",
   PaymentRefunded: "payment.refund",
   SettingUpdated: "settings.update",

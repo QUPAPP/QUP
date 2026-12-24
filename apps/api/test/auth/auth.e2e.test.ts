@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Controller, Get } from "@nestjs/common";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Permission } from "../../src/modules/rbac/permissions.js";
 import { RequirePermissions } from "../../src/modules/rbac/require-permissions.js";
 import {
@@ -290,6 +290,48 @@ describe("account", () => {
     expect((await me(phone)).statusCode).toBe(401);
     expect((await login(email)).statusCode).toBe(401);
     expect((await login(email, "a brand new passphrase")).statusCode).toBe(200);
+  });
+
+  it("never has the new password in place while the other devices are still signed in", async () => {
+    const email = e2eEmail("password-atomic");
+    const { userId, token: laptop } = await registerStudent(email);
+    const phone = (await login(email)).cookies.find((c) => c.name === COOKIE)?.value ?? "";
+    const passwordHash = async () =>
+      (
+        await e2eSql<
+          { hash: string }[]
+        >`SELECT password_hash AS hash FROM users WHERE id = ${userId}`
+      )[0]?.hash;
+    const before = await passwordHash();
+
+    // Hold the other device's session row, so signing it out has to wait for us.
+    let changing: ReturnType<typeof app.inject> | undefined;
+    await e2eSql.begin(async (tx) => {
+      const [holder] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      await tx`SELECT id FROM auth_sessions WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1 FOR UPDATE`;
+      changing = app.inject({
+        method: "POST",
+        url: "/api/v1/auth/password",
+        cookies: { [COOKIE]: laptop },
+        payload: { currentPassword: PASSWORD, newPassword: "a brand new passphrase" },
+      });
+      changing.catch(() => {}); // awaited below; this only keeps an early failure from being unhandled
+      await vi.waitFor(
+        async () => {
+          const [blocked] = await e2eSql<{ n: number }[]>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE ${holder?.pid ?? 0} = ANY(pg_blocking_pids(pid))`;
+          expect(blocked?.n).toBeGreaterThan(0);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+
+      expect(await passwordHash()).toBe(before);
+    });
+
+    expect((await changing)?.statusCode).toBe(204);
+    expect(await passwordHash()).not.toBe(before);
+    expect((await me(phone)).statusCode).toBe(401);
   });
 
   it("requires a session", async () => {

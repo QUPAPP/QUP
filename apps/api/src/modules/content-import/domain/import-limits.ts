@@ -23,5 +23,13 @@ export const IMPORT_UPLOAD_BODY_LIMIT_BYTES = 3_145_728;
 /** Longest base64 the upload accepts: the file limit, encoded. */
 export const MAX_UPLOAD_BASE64_CHARS = Math.ceil(IMPORT_LIMITS.maxFileBytes / 3) * 4;
 
+/**
+ * Drafts written per create-drafts call, so a full file never outlasts a
+ * proxy's request timeout: the caller repeats the call until none remain.
+ */
+export const DRAFTS_PER_CALL = 100;
+/** Drafts written at the same time: quicker, and most database connections stay free. */
+export const DRAFTS_AT_ONCE = 5;
+
 /** Recorded on each batch: how its rows were read. */
-export const PARSER_VERSION = "structured-v1";
+export const PARSER_VERSION = "structured-v2";

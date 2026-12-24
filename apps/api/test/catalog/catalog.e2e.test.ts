@@ -532,3 +532,68 @@ describe("removing prerequisites", () => {
     expect(code(response)).toBe("FORBIDDEN");
   });
 });
+
+describe("adding a whole outline", () => {
+  const skill = (n: string) => ({ code: n, name: `مهارة ${n}`, minCoverage: 5 });
+  const outline = {
+    domains: [
+      { code: "MATH", name: "الرياضيات", weight: 25, skills: [skill("M1"), skill("M2")] },
+      { code: "PHYS", name: "الفيزياء", skills: [skill("P1")] },
+    ],
+  };
+  async function emptyVersion() {
+    const exam = (
+      await call(admin, "POST", "/admin/exams", {
+        code: e2eExamCode(),
+        slug: `e2e-${randomUUID()}`,
+        nameAr: "اختبار",
+      })
+    ).json<{ id: string }>();
+    const version = await call(admin, "POST", `/admin/exams/${exam.id}/taxonomy-versions`, {
+      versionCode: "v1",
+    });
+    return version.json<{ id: string }>().id;
+  }
+  const add = (token: string, versionId: string, body: unknown) =>
+    call(token, "POST", `/admin/taxonomy-versions/${versionId}/outline`, body);
+  const treeOf = async (versionId: string) =>
+    (await call(admin, "GET", `/admin/taxonomy-versions/${versionId}/tree`)).json<{
+      domains: { code: string; weight: number; skills: { code: string; minCoverage: number }[] }[];
+    }>();
+
+  it("writes every domain and skill in the order given", async () => {
+    const versionId = await emptyVersion();
+    const response = await add(admin, versionId, outline);
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toEqual({ domains: 2, skills: 3 });
+    const tree = await treeOf(versionId);
+    expect(tree.domains.map((d) => [d.code, d.weight, d.skills.map((s) => s.code)])).toEqual([
+      ["MATH", 25, ["M1", "M2"]],
+      ["PHYS", 1, ["P1"]],
+    ]);
+    expect(tree.domains[0]?.skills[0]?.minCoverage).toBe(5);
+  });
+
+  it("writes nothing when one code repeats", async () => {
+    const versionId = await emptyVersion();
+    const [math, phys] = outline.domains;
+    const response = await add(admin, versionId, {
+      domains: [math, { ...phys, skills: [skill("P1"), skill("P1")] }],
+    });
+    expect(response.statusCode).toBe(409);
+    expect(code(response)).toBe("TAXONOMY_CODE_TAKEN");
+    expect((await treeOf(versionId)).domains).toEqual([]);
+  });
+
+  it("is refused on a published version, and to content managers", async () => {
+    const versionId = await emptyVersion();
+    expect((await add(manager, versionId, outline)).statusCode).toBe(403);
+    await add(admin, versionId, outline);
+    await call(admin, "POST", `/admin/taxonomy-versions/${versionId}/publish`);
+    const response = await add(admin, versionId, {
+      domains: [{ code: "BIO", name: "الأحياء", skills: [skill("B1")] }],
+    });
+    expect(response.statusCode).toBe(422);
+    expect(code(response)).toBe("TAXONOMY_VERSION_NOT_DRAFT");
+  });
+});

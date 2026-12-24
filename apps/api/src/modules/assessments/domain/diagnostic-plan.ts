@@ -5,7 +5,10 @@ import { apportion } from "./apportion.js";
  * not random first 12"; OPEN_QUESTIONS.md #10a, #9a).
  *
  *   1. slots are split across domains by domain weight;
- *   2. each domain's slots are split across its skills by skill weight;
+ *   2. each domain's slots are split across its skills by skill weight. Slots
+ *      that equal weights cannot share evenly go to skills already measured,
+ *      then in random order: with more skills than slots, a fixed order would
+ *      test every student on the first skills only;
  *   3. questions the student already answered count towards their skill's
  *      share, so a full diagnostic continues the mini one (PRD §3, §7);
  *   4. within a skill, questions the student has not seen come first; then those
@@ -62,7 +65,7 @@ export function planDiagnostic(input: {
 
   const domainSlots = apportion(
     input.size,
-    input.domains.map((d) => ({
+    shuffled(input.domains, input.random).map((d) => ({
       key: d.id,
       weight: d.weight,
       capacity: d.skills.reduce((sum, s) => sum + capacityOf(s), 0),
@@ -75,7 +78,9 @@ export function planDiagnostic(input: {
   for (const domain of input.domains) {
     const skillSlots = apportion(
       domainSlots.get(domain.id) ?? 0,
-      domain.skills.map((s) => ({ key: s.id, weight: s.weight, capacity: capacityOf(s) })),
+      shuffled(domain.skills, input.random)
+        .sort((a, b) => Number(answeredOf(b) > 0) - Number(answeredOf(a) > 0))
+        .map((s) => ({ key: s.id, weight: s.weight, capacity: capacityOf(s) })),
     );
     const perSkill: PlannedItem[][] = domain.skills.map((skill) =>
       pickClosest(
@@ -117,6 +122,13 @@ function pickClosest(
     picked.push(candidate);
   }
   return picked;
+}
+
+function shuffled<T>(items: readonly T[], random: () => number): T[] {
+  return items
+    .map((item) => ({ item, order: random() }))
+    .sort((a, b) => a.order - b.order)
+    .map(({ item }) => item);
 }
 
 /** One candidate per logical question: a student never meets the same question twice. */

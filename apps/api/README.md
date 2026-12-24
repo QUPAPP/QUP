@@ -67,8 +67,10 @@ pnpm admin:create --email admin@example.com     # or --phone +9665XXXXXXXX
 ```
 
 The password is read from `QUP_ADMIN_PASSWORD`, or typed at a hidden prompt — never passed as an
-argument (arguments leak into shell history). Idempotent. If the account already exists it is
-granted ADMIN and **its password is not changed**. Every grant is written to the audit log.
+argument (arguments leak into shell history). Idempotent. An account that already exists is
+left alone unless you add `--promote-existing`: then it is granted ADMIN, signed out everywhere, and
+**its password is not changed**. An account whose email or phone was never verified is refused, because
+anyone could have registered it. Every grant is written to the audit log.
 
 **Not built yet:** password recovery (blocked on OPEN_QUESTIONS.md #6a) and admin user/role
 management endpoints.

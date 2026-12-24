@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { NestFactory } from "@nestjs/core";
 import { Logger } from "nestjs-pino";
 
-import { InvalidConfigError, loadConfig } from "./config/app-config.js";
+import { disabledFeatures, InvalidConfigError, loadConfig } from "./config/app-config.js";
+import { loggableError } from "./infrastructure/logging/loggable-error.js";
 import { OutboxRelay } from "./infrastructure/outbox/outbox-relay.js";
 import { MaintenanceScheduler } from "./worker/maintenance-scheduler.js";
 import { WorkerModule } from "./worker/worker.module.js";
@@ -21,6 +22,7 @@ if (existsSync(localEnvFile)) process.loadEnvFile(localEnvFile);
  */
 async function run(): Promise<void> {
   const config = loadConfig(process.env);
+  for (const warning of disabledFeatures(config)) console.warn(`[config] ${warning}`);
   const context = await NestFactory.createApplicationContext(WorkerModule.forRoot(config), {
     bufferLogs: true,
   });
@@ -39,6 +41,6 @@ async function run(): Promise<void> {
 }
 
 run().catch((error: unknown) => {
-  console.error(error instanceof InvalidConfigError ? error.message : error);
+  console.error(error instanceof InvalidConfigError ? error.message : loggableError(error));
   process.exit(1);
 });

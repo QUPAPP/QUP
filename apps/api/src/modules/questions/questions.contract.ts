@@ -84,13 +84,31 @@ export interface AssistedVersion {
 export interface QuestionAuthor {
   /** What review would refuse in this complete question (answer key, mappings, structure). */
   contentProblems(content: DraftContent): { rule: string; message: string }[];
-  /** Creates a DRAFT question as the actor; refuses invalid content (QUESTION_CONTENT_INVALID). */
+  /**
+   * Creates a DRAFT question as the actor; refuses invalid content
+   * (QUESTION_CONTENT_INVALID) and a code already in use (QUESTION_CODE_TAKEN).
+   * Without a code the bank generates one.
+   */
   createDraft(
     content: DraftContent,
     actor: ActorContext,
+    code?: string,
   ): Promise<{ questionId: string; versionId: string }>;
-  /** Stem text of every version of the exam's questions that are not archived (duplicate checks). */
-  stemTextsInExam(examId: string): Promise<{ questionId: string; text: string }[]>;
+  /**
+   * Stem text of every version of the exam's questions that are not archived,
+   * with the passage it is about (duplicate checks).
+   */
+  stemTextsInExam(
+    examId: string,
+  ): Promise<{ questionId: string; text: string; passage: string | null }[]>;
+  /** Of these codes, the ones in use, each with its question and newest version. Any exam or status. */
+  questionsByCode(
+    codes: readonly string[],
+  ): Promise<Map<string, { questionId: string; versionId: string }>>;
+  /** The passage that reads exactly this text, created as the actor when there is none yet. */
+  passageWithText(text: string, actor: ActorContext): Promise<string>;
+  /** The uploaded images these references (SHA-256 or asset id) name; unknown ones are absent. */
+  imageIds(references: readonly string[]): Promise<Map<string, string>>;
   /** The version in any status, or null when it does not exist. Includes the answer key: server only. */
   assistedVersion(versionId: string): Promise<AssistedVersion | null>;
 }
@@ -102,4 +120,8 @@ export type {
   QuestionVersionStatus,
   RichContent,
 } from "./domain/question-content.js";
-export { blockAsText, DEFAULT_ATTRIBUTION_WEIGHT } from "./domain/question-content.js";
+export {
+  blockAsText,
+  DEFAULT_ATTRIBUTION_WEIGHT,
+  QUESTION_CODE_PATTERN,
+} from "./domain/question-content.js";

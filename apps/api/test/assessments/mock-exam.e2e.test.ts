@@ -116,13 +116,19 @@ describe("timed mock exam", () => {
     const student = await withAccess("mock-flow", exam);
     const sessionId = await startedMock(student, exam);
 
+    const askedAt = Date.now();
     const session = (await call(student.token, "GET", `/assessments/${sessionId}`)).json<{
       type: string;
       startedAt: string;
       deadline: string;
+      serverTime: string;
       progress: { total: number };
     }>();
     expect(session.type).toBe("MOCK_EXAM");
+    // The server's clock, so a device with a wrong one still counts down correctly.
+    expect(session.serverTime).toBe(new Date(session.serverTime).toISOString());
+    expect(new Date(session.serverTime).getTime()).toBeGreaterThanOrEqual(askedAt);
+    expect(new Date(session.serverTime).getTime()).toBeLessThanOrEqual(Date.now());
     expect(session.progress.total).toBe(8);
     expect(new Date(session.deadline).getTime() - new Date(session.startedAt).getTime()).toBe(
       8 * SECONDS_PER_QUESTION * 1000,
@@ -159,6 +165,53 @@ describe("timed mock exam", () => {
     // Another mock exam may follow.
     const again = await call(student.token, "POST", `/exams/${exam.examId}/assessments/mock-exam`);
     expect(again.statusCode).toBe(201);
+  });
+
+  it("weighs the first real answer in full, though the question was skipped before", async () => {
+    const exam = await liveExam(1);
+    const student = await withAccess("mock-after-skip", exam);
+    const mini = (
+      await call(student.token, "POST", `/exams/${exam.examId}/assessments/mini-diagnostic`)
+    ).json<{ id: string }>().id;
+    await call(student.token, "POST", `/assessments/${mini}/start`);
+    for (let n = 0; n < exam.skillIds.length; n++) {
+      const item = (await call(student.token, "GET", `/assessments/${mini}/current-item`)).json<{
+        item: { id: string };
+      }>().item;
+      const skipped = await call(
+        student.token,
+        "POST",
+        `/assessments/${mini}/items/${item.id}/skip`,
+        {},
+      );
+      expect(skipped.statusCode, skipped.payload).toBe(200);
+    }
+
+    // The only two questions come back in each mock exam: answered for the first time, then again.
+    const evidenceOf = async (sessionId: string) =>
+      e2eSql<{ positive: number }[]>`
+        SELECT e.positive_evidence::float8 AS positive
+        FROM mastery_events e
+        JOIN question_attempts a ON a.id = e.attempt_id
+        JOIN assessment_items i ON i.id = a.assessment_item_id
+        WHERE i.session_id = ${sessionId}`;
+    // ADAPTIVE_ENGINE.md §5: a correct answer at difficulty 0.5 is worth 0.75 + 0.75 × 0.5.
+    const FULL_WEIGHT = 1.125;
+    const REPEATED_WITHIN_7_DAYS = 0.35;
+    const first = await startedMock(student, exam);
+    for (let n = 0; n < exam.skillIds.length; n++) await answerCurrent(student, first, CORRECT);
+    const fresh = await evidenceOf(first);
+    expect(fresh).toHaveLength(2);
+    for (const { positive } of fresh) expect(positive).toBeCloseTo(FULL_WEIGHT, 4);
+    const states = await e2eSql<{ distinct_question_count: number }[]>`
+      SELECT distinct_question_count FROM student_mastery_states WHERE student_id = ${student.id}`;
+    expect(states.map((state) => state.distinct_question_count)).toEqual([1, 1]);
+
+    const second = await startedMock(student, exam);
+    for (let n = 0; n < exam.skillIds.length; n++) await answerCurrent(student, second, CORRECT);
+    for (const { positive } of await evidenceOf(second)) {
+      expect(positive).toBeCloseTo(FULL_WEIGHT * REPEATED_WITHIN_7_DAYS, 4);
+    }
   });
 
   it("ends when the clock runs out, keeping the answers given in time", async () => {

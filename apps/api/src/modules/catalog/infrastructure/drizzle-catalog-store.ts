@@ -34,6 +34,7 @@ import type {
   SkillChanges,
   SkillNode,
   SubskillChanges,
+  TaxonomyOutlineDraft,
   TaxonomyTree,
   TaxonomyVersion,
 } from "../domain/ports.js";
@@ -395,6 +396,35 @@ export class DrizzleCatalogStore implements CatalogStore {
       if (!row) throw new Error("Subskill insert returned no row.");
       return row;
     });
+  }
+
+  createOutline(versionId: string, outline: TaxonomyOutlineDraft): Promise<void> {
+    return guarded(() =>
+      this.db.transaction(async (tx) => {
+        for (const [domainIndex, { skills: domainSkills, ...domain }] of outline.entries()) {
+          const [row] = await tx
+            .insert(domains)
+            .values({
+              ...domain,
+              taxonomyVersionId: versionId,
+              weight: toWeight(domain.weight),
+              displayOrder: domainIndex,
+            })
+            .returning({ id: domains.id });
+          if (!row) throw new Error("Domain insert returned no row.");
+          await tx.insert(skills).values(
+            domainSkills.map((skill, skillIndex) => ({
+              ...skill,
+              domainId: row.id,
+              weight: toWeight(skill.weight),
+              masteryThreshold: toThreshold(skill.masteryThreshold),
+              priorityWeight: toWeight(skill.priorityWeight),
+              displayOrder: skillIndex,
+            })),
+          );
+        }
+      }),
+    );
   }
 
   updateDomain(domainId: string, changes: DomainChanges): Promise<void> {

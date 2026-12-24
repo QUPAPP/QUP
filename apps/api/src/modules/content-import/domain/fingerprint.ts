@@ -10,3 +10,8 @@ import { normaliseWording } from "./text-normalisation.js";
 export function stemFingerprint(text: string): string {
   return createHash("sha256").update(normaliseWording(text)).digest("hex");
 }
+
+/** The same question about another passage is another question. */
+export function questionFingerprint(question: { text: string; passage: string | null }): string {
+  return stemFingerprint(`${question.passage ?? ""} ${question.text}`);
+}

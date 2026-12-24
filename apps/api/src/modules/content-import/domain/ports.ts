@@ -114,6 +114,8 @@ export interface ImportStore {
   /** VALID → IMPORTED, atomically: false when another request claimed it first. */
   claimForImport(itemId: string): Promise<boolean>;
   recordImported(itemId: string, questionVersionId: string): Promise<void>;
+  /** Whether a row other than `itemId` produced this question version. */
+  importedByAnotherRow(questionVersionId: string, itemId: string): Promise<boolean>;
   recordRejected(itemId: string, errors: string[]): Promise<void>;
   updateBatch(
     batchId: string,

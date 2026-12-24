@@ -93,6 +93,27 @@ async function findRoleId(executor: DbExecutor, role: RoleCode): Promise<string>
   return row.id;
 }
 
+/** Revokes the user's active sessions, all but `keepSessionId` when given. Returns how many. */
+async function revokeSessions(
+  executor: DbExecutor,
+  userId: string,
+  at: Date,
+  keepSessionId?: string,
+): Promise<number> {
+  const revoked = await executor
+    .update(authSessions)
+    .set({ revokedAt: at })
+    .where(
+      and(
+        eq(authSessions.userId, userId),
+        isNull(authSessions.revokedAt),
+        keepSessionId === undefined ? undefined : ne(authSessions.id, keepSessionId),
+      ),
+    )
+    .returning({ id: authSessions.id });
+  return revoked.length;
+}
+
 function violatedUniqueConstraint(error: unknown): string | undefined {
   const info = pgErrorInfo(error);
   return info?.code === PgErrorCode.uniqueViolation ? info.constraint : undefined;
@@ -128,7 +149,8 @@ export class DrizzleAuthStore implements AuthStore {
     return this.createUserWithRole(user, "ADMIN", actor);
   }
 
-  async grantRole(userId: string, role: RoleCode, actor: ActorContext): Promise<boolean> {
+  async promoteToAdmin(userId: string, actor: ActorContext, at: Date): Promise<boolean> {
+    const role: RoleCode = "ADMIN";
     return this.db.transaction(async (tx) => {
       const roleId = await findRoleId(tx, role);
       const granted = await tx
@@ -144,6 +166,7 @@ export class DrizzleAuthStore implements AuthStore {
         resourceId: userId,
         metadata: { role },
       });
+      await revokeSessions(tx, userId, at);
       return true;
     });
   }
@@ -221,11 +244,18 @@ export class DrizzleAuthStore implements AuthStore {
     return row ?? null;
   }
 
-  async updatePasswordHash(userId: string, passwordHash: string, at: Date): Promise<void> {
-    // The notice that the password changed is queued with the change itself: it exists
-    // exactly when the change committed, and goes out whenever the worker next runs.
+  async changePassword(input: {
+    userId: string;
+    passwordHash: string;
+    keepSessionId: string;
+    at: Date;
+  }): Promise<void> {
+    const { userId, passwordHash, keepSessionId, at } = input;
     await this.db.transaction(async (tx) => {
       await tx.update(users).set({ passwordHash, updatedAt: at }).where(eq(users.id, userId));
+      await revokeSessions(tx, userId, at, keepSessionId);
+      // Queued with the change itself: the notice exists exactly when the change
+      // committed, and goes out whenever the worker next runs.
       await writeOutbox(tx, {
         type: OutboxEventType.EmailRequested,
         aggregateType: "user",
@@ -313,19 +343,8 @@ export class DrizzleAuthStore implements AuthStore {
       .where(and(eq(authSessions.id, sessionId), isNull(authSessions.revokedAt)));
   }
 
-  async revokeOtherSessions(userId: string, keepSessionId: string, at: Date): Promise<number> {
-    const revoked = await this.db
-      .update(authSessions)
-      .set({ revokedAt: at })
-      .where(
-        and(
-          eq(authSessions.userId, userId),
-          ne(authSessions.id, keepSessionId),
-          isNull(authSessions.revokedAt),
-        ),
-      )
-      .returning({ id: authSessions.id });
-    return revoked.length;
+  revokeOtherSessions(userId: string, keepSessionId: string, at: Date): Promise<number> {
+    return revokeSessions(this.db, userId, at, keepSessionId);
   }
 
   async eraseAccount(

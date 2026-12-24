@@ -45,6 +45,14 @@ const termsVersion = z.iso.date();
 const MAX_CAPTCHA_TOKEN = 2048;
 const captchaToken = z.string().min(1).max(MAX_CAPTCHA_TOKEN).optional();
 
+/** An account needs something to sign in with; shared by sign-up and the admin CLI. */
+const hasIdentifier = (input: { email?: string | undefined; phone?: string | undefined }) =>
+  input.email !== undefined || input.phone !== undefined;
+const IDENTIFIER_REQUIRED = {
+  message: "provide an email, a phone number, or both",
+  path: ["email"],
+};
+
 export const registerBody = z
   .strictObject({
     email: email.optional(),
@@ -54,12 +62,18 @@ export const registerBody = z
     acceptedTermsVersion: termsVersion,
     captchaToken,
   })
-  .refine((body) => body.email !== undefined || body.phone !== undefined, {
-    message: "provide an email, a phone number, or both",
-    path: ["email"],
-  });
+  .refine(hasIdentifier, IDENTIFIER_REQUIRED);
 
 export type RegisterBody = z.output<typeof registerBody>;
+
+/**
+ * What `pnpm admin:create` reads (cli/admin-command.ts): the identity and
+ * password rules of a sign-up, without what only a person at the sign-up page
+ * can give (accepting the terms, the human check).
+ */
+export const adminAccountInput = z
+  .strictObject({ email: email.optional(), phone: phone.optional(), password: newPassword })
+  .refine(hasIdentifier, IDENTIFIER_REQUIRED);
 
 /** Accepting the terms again after they changed. */
 export const acceptTermsBody = z.strictObject({ acceptedTermsVersion: termsVersion });

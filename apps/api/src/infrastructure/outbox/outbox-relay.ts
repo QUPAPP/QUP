@@ -1,9 +1,10 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { type Database, tables } from "@qup/db";
-import { eq, sql } from "drizzle-orm";
+import { eq, notInArray, sql } from "drizzle-orm";
 import { InjectPinoLogger, type PinoLogger } from "nestjs-pino";
 
 import { DATABASE } from "../database/database.module.js";
+import { errorSummary } from "../logging/loggable-error.js";
 
 const { outboxEvents } = tables;
 
@@ -36,6 +37,12 @@ export interface OutboxRecord {
 /** Does something with events of the given types; must be safe to run twice for one event. */
 export interface OutboxHandler {
   handles: readonly string[];
+  /**
+   * True while the handler cannot do its work at all (email is not configured,
+   * say). Its events are then left in the outbox as they are — not tried, not
+   * published — until a worker whose handler can runs.
+   */
+  paused?(): boolean;
   handle(event: OutboxRecord): Promise<void>;
 }
 
@@ -48,7 +55,8 @@ type RelayLogger = Pick<PinoLogger, "info" | "warn" | "error">;
  * FOR UPDATE SKIP LOCKED under a lease, so any number of workers can run:
  * none handles an event another holds, and an event whose worker died is
  * claimed again when its lease runs out. Handlers are idempotent; a failing
- * one is retried with exponential backoff, then left FAILED.
+ * one is retried with exponential backoff, then left FAILED. An event of a
+ * type one of its handlers is paused for is not claimed at all.
  */
 @Injectable()
 export class OutboxRelay {
@@ -94,6 +102,7 @@ export class OutboxRelay {
       WHERE id IN (
         SELECT id FROM ${outboxEvents}
         WHERE status IN ('PENDING', 'PROCESSING') AND available_at <= now()
+          AND ${notInArray(outboxEvents.eventType, this.pausedTypes())}
         ORDER BY available_at, created_at
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
@@ -108,6 +117,10 @@ export class OutboxRelay {
       attempts: row.attempts,
       createdAt: new Date(row.created_at),
     }));
+  }
+
+  private pausedTypes(): string[] {
+    return this.handlers.filter((h) => h.paused?.()).flatMap((h) => [...h.handles]);
   }
 
   private async handle(event: OutboxRecord): Promise<void> {
@@ -131,10 +144,7 @@ export class OutboxRelay {
         .set({
           status: failed ? "FAILED" : "PENDING",
           attempts,
-          lastError: String(error instanceof Error ? error.message : error).slice(
-            0,
-            OUTBOX_CONFIG.maxErrorChars,
-          ),
+          lastError: errorSummary(error).slice(0, OUTBOX_CONFIG.maxErrorChars),
           availableAt: sql`now() + make_interval(secs => ${backoffMs / 1000})`,
         })
         .where(eq(outboxEvents.id, event.id));
