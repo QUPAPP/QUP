@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Icon } from "@/components/icon";
+import { LevelScale } from "@/components/level-scale";
 import { PlanOffers } from "@/components/plan-offers";
 import { SkillRow, StateWord } from "@/components/skill-row";
 import { ErrorNotice, Loading } from "@/components/status";
@@ -37,12 +38,17 @@ export default function ResultPage() {
   return (
     <main id="main-content" className="page result">
       {result.isPending ? <Loading label="جارٍ حساب نتيجتك…" /> : null}
-      {result.isError ? <ErrorNotice error={result.error} /> : null}
+      {result.isError ? (
+        <ErrorNotice error={result.error} onRetry={() => result.refetch()} />
+      ) : null}
       {user && result.isSuccess ? (
         <>
           <section className="verdict" aria-labelledby="verdict-title">
             <p className="eyebrow">نتيجتك المبدئية · التشخيص المصغّر</p>
             <h1 id="verdict-title">{`مستواك التشخيصي: ${result.data.level.label}`}</h1>
+            {result.data.levels ? (
+              <LevelScale levels={result.data.levels} current={result.data.level.code} />
+            ) : null}
             <div className="verdict__row">
               <p className="verdict__score">
                 <strong>
@@ -128,7 +134,7 @@ export default function ResultPage() {
                 </p>
               </div>
               {session.isError ? (
-                <ErrorNotice error={session.error} />
+                <ErrorNotice error={session.error} onRetry={() => session.refetch()} />
               ) : session.data ? (
                 <PlanOffers examId={session.data.examId} />
               ) : (

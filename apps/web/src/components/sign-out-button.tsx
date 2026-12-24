@@ -3,7 +3,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { logout } from "@/lib/api";
-import { ME_QUERY_KEY } from "@/lib/session";
 import { Icon } from "./icon";
 
 /**
@@ -22,8 +21,9 @@ export function SignOutButton({
   const signOut = useMutation({
     mutationFn: logout,
     onSettled: () => {
+      // The next page asks who is signed in. Writing "no one" here would make this page
+      // send the visitor to sign in, racing the way home.
       client.clear();
-      client.setQueryData(ME_QUERY_KEY, null);
       router.replace("/");
     },
   });

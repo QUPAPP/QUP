@@ -7,6 +7,7 @@ import { LEGAL_CONTACT } from "@/lib/legal";
 export const metadata: Metadata = {
   title: "تواصل معنا",
   description: "الدعم، طلبات الاسترجاع، مشاكل الحساب والدفع، وطلبات البيانات الشخصية.",
+  alternates: { canonical: "/contact" },
 };
 
 export default function ContactPage() {

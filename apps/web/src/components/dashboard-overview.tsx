@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { type ExamProgress, getSkillProfile } from "@/lib/api";
-import { MASTERY_STATE_LABELS, percentText } from "@/lib/mastery-labels";
+import { answersText, MASTERY_STATE_LABELS, percentText } from "@/lib/mastery-labels";
 import { improvementText, nextStepAction, nextStepLink, nextStepReason } from "@/lib/next-step";
 import { Fold } from "./fold";
 import { Icon } from "./icon";
@@ -47,11 +47,12 @@ export function NextStepCard({ progress }: { progress: ExamProgress }) {
             <>
               <Link href={`/exams/${exam.id}/mistakes`}>مراجعة أخطائي</Link>
               <Link href={`/exams/${exam.id}/mock-exam`}>اختبار محاكٍ</Link>
-              <Link href={`/exams/${exam.id}/assistant`}>المساعد الدراسي</Link>
             </>
           ) : next.href === "/subscriptions" ? null : (
             <Link href="/subscriptions">الباقات</Link>
           )}
+          {/* Not only for subscribers: a free trial of a few messages comes with the account. */}
+          <Link href={`/exams/${exam.id}/assistant`}>المساعد الدراسي</Link>
         </div>
       </div>
     </section>
@@ -137,7 +138,9 @@ export function GapsPanel({ progress }: { progress: ExamProgress }) {
           كل المهارات <Icon name="chevron" />
         </Link>
       </div>
-      {profile.isError ? <ErrorNotice error={profile.error} /> : null}
+      {profile.isError ? (
+        <ErrorNotice error={profile.error} onRetry={() => void profile.refetch()} />
+      ) : null}
       {gaps.length ? (
         <ol className="skill-rows">
           {gaps.map((gap, index) => {
@@ -148,7 +151,7 @@ export function GapsPanel({ progress }: { progress: ExamProgress }) {
                 rank={index + 1}
                 name={gap.skillName}
                 state={<StateWord tone="gap">فجوة</StateWord>}
-                meta={skill ? `${skill.evidenceCount} إجابة مقيسة` : undefined}
+                meta={skill ? answersText(skill.evidenceCount) : undefined}
                 share={skill?.mastery}
                 figure={skill?.mastery == null ? undefined : percentText(skill.mastery)}
               />

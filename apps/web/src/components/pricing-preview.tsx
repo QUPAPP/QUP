@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { listPlanCatalog } from "@/lib/api";
-import { durationText } from "@/lib/billing-form";
+import { durationText } from "@/lib/duration-text";
 import { formatPrice } from "@/lib/messages";
 import { Icon } from "./icon";
 
@@ -36,7 +36,7 @@ export function PricingPreview() {
             key={plan.id}
             className={`plan-card${plan.highlighted ? " plan-card--highlighted" : ""}`}
           >
-            {plan.highlighted ? <span className="plan-card__ribbon">الأكثر اختيارًا</span> : null}
+            {plan.highlighted ? <span className="plan-card__ribbon">نوصي بها</span> : null}
             <div className="plan-card__head">
               <h3>{plan.name}</h3>
               {plan.description ? <p className="plan-card__pitch">{plan.description}</p> : null}

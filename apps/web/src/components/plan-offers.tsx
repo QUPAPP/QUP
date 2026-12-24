@@ -2,7 +2,7 @@
 
 import { type UseQueryResult, useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRef } from "react";
+import { useEffect, useState } from "react";
 import {
   checkout,
   type ExamAccess,
@@ -11,9 +11,10 @@ import {
   listPlans,
   type PlanOffer,
 } from "@/lib/api";
-import { durationText } from "@/lib/billing-form";
+import { CheckoutKeys } from "@/lib/checkout-keys";
+import { durationText } from "@/lib/duration-text";
 import { formatDate } from "@/lib/format";
-import { REFUND_WINDOW_HOURS } from "@/lib/legal";
+import { REFUND_WINDOW_HOURS } from "@/lib/legal-facts";
 import { formatPrice } from "@/lib/messages";
 import { useCurrentUser } from "@/lib/session";
 import { EmptyState } from "./empty-state";
@@ -57,18 +58,25 @@ function PlanList({ plans, userId }: { plans: PlansQuery; userId: string | undef
     access.flatMap((query) => (query.data ? [[query.data.examId, query.data] as const] : [])),
   );
 
-  const keys = useRef(new Map<string, string>());
+  const [keys] = useState(() => new CheckoutKeys());
   const pay = useMutation({
-    mutationFn: (plan: PlanOffer) => {
-      // One key per plan for this page: a double click or a retry reuses the same checkout.
-      const key = keys.current.get(plan.id) ?? crypto.randomUUID();
-      keys.current.set(plan.id, key);
-      return checkout(plan.id, key);
-    },
-    onSuccess: (payment) => {
+    mutationFn: (plan: PlanOffer) => checkout(plan.id, keys.keyFor(plan.id)),
+    onSuccess: (payment, plan) => {
       if (payment.checkoutUrl) window.location.assign(payment.checkoutUrl);
+      else keys.forget(plan.id);
     },
+    onError: (_error, plan) => keys.forget(plan.id),
   });
+  const leavingToPay = pay.isSuccess && pay.data.checkoutUrl !== null;
+  // Coming back from the payment page can restore this one exactly as it was left: on its way out.
+  const { reset } = pay;
+  useEffect(() => {
+    const onReturn = (event: PageTransitionEvent) => {
+      if (event.persisted) reset();
+    };
+    window.addEventListener("pageshow", onReturn);
+    return () => window.removeEventListener("pageshow", onReturn);
+  }, [reset]);
 
   const accessFailed = access.find((query) => query.isError);
   if (plans.isPending || access.some((query) => query.isPending)) {
@@ -105,7 +113,7 @@ function PlanList({ plans, userId }: { plans: PlansQuery; userId: string | undef
       {pay.isError ? <ErrorNotice error={pay.error} /> : null}
       {pay.isSuccess && !pay.data.checkoutUrl ? (
         <p className="notice" role="status">
-          لم يصل رابط دفع صالح. راجع حالة العملية أو أعد تحميل الصفحة قبل المحاولة مجددًا.
+          لم يصل رابط الدفع. حاول من جديد، وإن كنت قد دفعت فراجع سجل المدفوعات في صفحة الباقات.
         </p>
       ) : null}
       <ul className="plan-grid">
@@ -114,7 +122,7 @@ function PlanList({ plans, userId }: { plans: PlansQuery; userId: string | undef
             key={plan.id}
             plan={plan}
             access={plan.exams.map((exam) => accessByExam.get(exam.id))}
-            busy={pay.isPending || pay.isSuccess}
+            busy={pay.isPending || leavingToPay}
             buying={pay.isPending && pay.variables?.id === plan.id}
             onBuy={() => pay.mutate(plan)}
           />
@@ -158,7 +166,7 @@ function PlanCard({
       className={`plan-card${plan.highlighted ? " plan-card--highlighted" : ""}`}
       aria-labelledby={headingId}
     >
-      {plan.highlighted ? <span className="plan-card__ribbon">الأكثر اختيارًا</span> : null}
+      {plan.highlighted ? <span className="plan-card__ribbon">نوصي بها</span> : null}
       <div className="plan-card__head">
         <h3 id={headingId}>{plan.name}</h3>
         {plan.description ? <p className="plan-card__pitch">{plan.description}</p> : null}

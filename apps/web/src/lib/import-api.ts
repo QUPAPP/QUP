@@ -36,6 +36,13 @@ export interface ImportTotals {
 
 /** Column names of the file, per question field. */
 export interface ImportMapping {
+  /** The question's own code, kept as its code in the bank. */
+  code?: string;
+  /** A reading passage; rows with the same text share one passage. */
+  passage?: string;
+  /** SHA-256 (or id) of an uploaded image. */
+  image?: string;
+  imageAlt?: string;
   stem: string;
   options: string[];
   correctAnswer: string;
@@ -124,5 +131,23 @@ export const processImport = (
 export const resolveImportItem = (itemId: string, action: "SKIP" | "INCLUDE") =>
   api<ImportItem>(`/admin/import-items/${itemId}/resolve`, { method: "POST", body: { action } });
 
-export const createImportDrafts = (batchId: string) =>
-  api<ImportBatch>(`/admin/imports/${batchId}/create-drafts`, { method: "POST" });
+/**
+ * Turns every valid row into a draft. The API takes a slice of rows per call,
+ * so the call repeats until nothing is left; stopping halfway loses nothing.
+ */
+export async function createImportDrafts(
+  batchId: string,
+  onProgress?: (remaining: number) => void,
+): Promise<void> {
+  let previous = Number.POSITIVE_INFINITY;
+  while (previous > 0) {
+    const { remainingDrafts } = await api<ImportBatch & { remainingDrafts: number }>(
+      `/admin/imports/${batchId}/create-drafts`,
+      { method: "POST" },
+    );
+    // No progress means another call would only repeat this one.
+    if (remainingDrafts >= previous) return;
+    onProgress?.(remainingDrafts);
+    previous = remainingDrafts;
+  }
+}

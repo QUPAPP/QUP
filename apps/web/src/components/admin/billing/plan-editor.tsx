@@ -199,7 +199,7 @@ function PlanFields({
 
       <label className="check-field">
         <input type="checkbox" {...form.register("highlighted")} />
-        اعرضها كالباقة الموصى بها («الأكثر اختيارًا»)
+        اعرضها كالباقة الموصى بها («نوصي بها»)
       </label>
     </>
   );

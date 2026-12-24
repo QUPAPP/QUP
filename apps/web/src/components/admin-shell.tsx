@@ -8,6 +8,7 @@ import { adminNavItems } from "@/lib/permissions";
 import { useMe } from "@/lib/session";
 import { Brand } from "./brand";
 import { Icon } from "./icon";
+import { IdentityBoundary } from "./identity-boundary";
 import { SignOutButton } from "./sign-out-button";
 
 /**
@@ -87,7 +88,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
             مساحة الطالب
           </Link>
         </nav>
-        <div className="workspace-content">{children}</div>
+        <div className="workspace-content">
+          <IdentityBoundary>{children}</IdentityBoundary>
+        </div>
       </div>
     </div>
   );

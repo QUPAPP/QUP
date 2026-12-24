@@ -2,6 +2,8 @@
 
 import { type ChangeEvent, useState } from "react";
 
+import { countText, FILES } from "@/lib/format";
+
 import { Icon } from "./icon";
 
 /**
@@ -12,10 +14,12 @@ import { Icon } from "./icon";
 export function FilePicker({
   id,
   accept,
+  multiple = false,
   onChange,
 }: {
   id: string;
   accept: string;
+  multiple?: boolean;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
   const [name, setName] = useState<string | null>(null);
@@ -26,13 +30,16 @@ export function FilePicker({
         type="file"
         className="file-picker__input"
         accept={accept}
+        multiple={multiple}
         onChange={(event) => {
-          setName(event.target.files?.[0]?.name ?? null);
+          const files = event.target.files;
+          const first = files?.[0]?.name ?? null;
+          setName(files && files.length > 1 ? countText(files.length, FILES) : first);
           onChange(event);
         }}
       />
       <label htmlFor={id} className="btn btn--ghost btn--small file-picker__button">
-        <Icon name="layers" /> اختر ملفًا
+        <Icon name="layers" /> {multiple ? "اختر الملفات" : "اختر ملفًا"}
       </label>
       <bdi className={name ? "file-picker__name" : "file-picker__name muted"}>
         {name ?? "لم تختر ملفًا بعد"}

@@ -122,7 +122,8 @@ function EmailStep({
         {request.isPending ? "جارٍ الإرسال…" : "أرسل الرمز"}
       </button>
       <p className="auth-form-foot">
-        سجّلت برقم الجوال فقط؟ الاستعادة بالبريد وحده حاليًا، فتواصل مع الدعم.
+        سجّلت برقم الجوال فقط؟ الاستعادة بالبريد وحده حاليًا،{" "}
+        <Link href="/contact">فتواصل مع الدعم</Link>.
       </p>
       <p className="auth-form-foot">
         تذكّرتها؟ <Link href="/login">سجّل الدخول</Link>
@@ -183,7 +184,7 @@ function ResetStep({
       <div className="auth-form-heading">
         <h1>أدخل الرمز.</h1>
         <p role="status">
-          إن كان لـ <bdi dir="ltr">{email}</bdi> حساب فقد أرسلنا إليه رمزًا من ٦ أرقام، صلاحيته ١٠
+          إن كان لـ <bdi dir="ltr">{email}</bdi> حساب فقد أرسلنا إليه رمزًا من 6 أرقام، صلاحيته 10
           دقائق. تحقق من البريد غير الهام إن لم تجده.
         </p>
       </div>
@@ -203,7 +204,7 @@ function ResetStep({
         idPrefix="reset"
         label="كلمة المرور الجديدة"
         type="password"
-        hint="١٢ حرفًا على الأقل."
+        hint="12 حرفًا على الأقل."
         registration={form.register("newPassword")}
         error={form.formState.errors.newPassword?.message}
         autoComplete="new-password"

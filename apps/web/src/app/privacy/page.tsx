@@ -7,6 +7,7 @@ const document = LEGAL_DOCUMENTS.privacy;
 export const metadata: Metadata = {
   title: document.title,
   description: document.summary,
+  alternates: { canonical: "/privacy" },
 };
 
 export default function PrivacyPage() {

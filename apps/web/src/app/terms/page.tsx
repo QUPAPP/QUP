@@ -7,6 +7,7 @@ const document = LEGAL_DOCUMENTS.terms;
 export const metadata: Metadata = {
   title: document.title,
   description: document.summary,
+  alternates: { canonical: "/terms" },
 };
 
 export default function TermsPage() {

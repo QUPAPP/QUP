@@ -12,7 +12,6 @@ import {
   type EraseAccountFormInput,
   eraseAccountForm,
 } from "@/lib/auth-forms";
-import { ME_QUERY_KEY } from "@/lib/session";
 import { ErrorNotice } from "./status";
 import { TextField } from "./text-field";
 
@@ -34,8 +33,8 @@ export function EraseAccountSection() {
     mutationFn: (values: EraseAccountForm) =>
       eraseAccount({ password: values.password, confirmation: "DELETE" }),
     onSuccess: () => {
+      // As in signing out: the next page asks who is signed in.
       client.clear();
-      client.setQueryData(ME_QUERY_KEY, null);
       router.replace("/");
     },
   });

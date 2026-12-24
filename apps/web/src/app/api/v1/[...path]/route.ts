@@ -1,9 +1,12 @@
 import type { NextRequest } from "next/server";
 
 import {
+  fetchWithin,
   forwardedRequestHeaders,
   forwardedResponseHeaders,
   isCrossSiteWrite,
+  RequestBodyTooLarge,
+  readLimitedBody,
   upstreamTimeoutMs,
   upstreamUrl,
 } from "@/lib/api-proxy";
@@ -78,15 +81,17 @@ async function proxy(
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   let upstream: Response;
   try {
-    upstream = await fetch(target, {
+    upstream = await fetchWithin(upstreamTimeoutMs(path), request.signal, target, {
       method: request.method,
       headers: forwardedRequestHeaders(request.headers, proxySecret(), trustedProxyHops()),
-      ...(hasBody ? { body: await request.arrayBuffer() } : {}),
+      ...(hasBody ? { body: await readLimitedBody(request) } : {}),
       redirect: "manual",
       cache: "no-store",
-      signal: AbortSignal.timeout(upstreamTimeoutMs(path)),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof RequestBodyTooLarge) {
+      return errorResponse(413, "PAYLOAD_TOO_LARGE", "The request body is too large.");
+    }
     // The API is down or slow: answer in its own error shape rather than a bare 500.
     return errorResponse(503, "SERVICE_UNAVAILABLE", "The service is temporarily unavailable.");
   }

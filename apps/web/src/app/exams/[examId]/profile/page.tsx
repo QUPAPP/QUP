@@ -59,7 +59,7 @@ export default function SkillProfilePage() {
   if (profile.isError) {
     return (
       <main id="main-content" className="page">
-        <ErrorNotice error={profile.error}>
+        <ErrorNotice error={profile.error} onRetry={() => void profile.refetch()}>
           <Link href="/exams" className="btn btn--small">
             الاختبارات
           </Link>

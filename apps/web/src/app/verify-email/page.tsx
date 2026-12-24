@@ -56,13 +56,14 @@ export default function VerifyEmailPage() {
     <main id="main-content" className="page page--focused stack stack--loose">
       <PageHeading
         title="توثيق البريد الإلكتروني"
-        description="نرسل رمزًا من ٦ أرقام إلى بريدك لنتأكد أنه بريدك، فتستطيع استعادة حسابك إذا نسيت كلمة المرور."
+        description="نرسل رمزًا من 6 أرقام إلى بريدك لنتأكد أنه بريدك، فتستطيع استعادة حسابك إذا نسيت كلمة المرور."
       />
       {me.isPending ? <Loading /> : null}
       {me.isError ? <ErrorNotice error={me.error} /> : null}
       {user && !user.email ? (
         <p className="notice" role="status">
-          حسابك مسجّل برقم الجوال فقط. لإضافة بريد إلكتروني تواصل مع الدعم.
+          حسابك مسجّل برقم الجوال فقط. لإضافة بريد إلكتروني{" "}
+          <Link href="/contact">تواصل مع الدعم</Link>.
         </p>
       ) : null}
       {user?.email && user.emailVerified ? (
@@ -110,7 +111,7 @@ export default function VerifyEmailPage() {
               onSubmit={form.handleSubmit((values) => confirm.mutate(values))}
             >
               <p role="status">
-                أرسلنا رمزًا إلى <bdi dir="ltr">{user.email}</bdi>. يصلك خلال دقيقة عادةً، وصلاحيته ١٠
+                أرسلنا رمزًا إلى <bdi dir="ltr">{user.email}</bdi>. يصلك خلال دقيقة عادةً، وصلاحيته 10
                 دقائق. تحقق من البريد غير الهام إن لم تجده.
               </p>
               {confirm.isError ? <ErrorNotice error={confirm.error} /> : null}

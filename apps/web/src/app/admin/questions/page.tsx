@@ -1,17 +1,22 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { AdminGate } from "@/components/admin/admin-gate";
+import { BulkMove } from "@/components/admin/bulk-move";
 import { StatusBadge } from "@/components/admin/status-badge";
+import { TaxonomyFilter, type TaxonomyFilterValue } from "@/components/admin/taxonomy-filter";
+import { DirectedPhrase } from "@/components/directed-text";
 import { EmptyState } from "@/components/empty-state";
 import { Icon } from "@/components/icon";
 import { PageHeading } from "@/components/page-heading";
 import { ErrorNotice, Loading } from "@/components/status";
-import { ADMIN_PERMISSIONS } from "@/lib/permissions";
+import type { Me } from "@/lib/api";
+import { ADMIN_PERMISSIONS, hasPermission } from "@/lib/permissions";
 import {
-  listAuthoringTaxonomies,
+  BULK_FROM,
+  type BulkAction,
   listQuestions,
   type QuestionVersionStatus,
 } from "@/lib/question-api";
@@ -33,33 +38,52 @@ const TYPE_LABEL = Object.fromEntries(QUESTION_TYPES.map((type) => [type.value, 
 export default function AdminQuestionsPage() {
   return (
     <AdminGate permission={ADMIN_PERMISSIONS.questionsCreate}>
-      {(me) => <QuestionBank userId={me.user.id} />}
+      {(me) => <QuestionBank me={me} />}
     </AdminGate>
   );
 }
 
-function QuestionBank({ userId }: { userId: string }) {
+/** The bulk action that fits the status on screen, for someone allowed to do it. */
+function bulkActionFor(status: QuestionVersionStatus | "", me: Me): BulkAction | null {
+  if (status === BULK_FROM["submit-review"]) return "submit-review";
+  if (status === BULK_FROM.publish && hasPermission(me, ADMIN_PERMISSIONS.questionsPublish)) {
+    return "publish";
+  }
+  return null;
+}
+
+function QuestionBank({ me }: { me: Me }) {
+  const userId = me.user.id;
+  const queryClient = useQueryClient();
   const id = useId();
   const [status, setStatus] = useState<QuestionVersionStatus | "">("");
-  const [taxonomyVersionId, setTaxonomyVersionId] = useState("");
+  const [taxonomy, setTaxonomy] = useState<TaxonomyFilterValue>({
+    taxonomyVersionId: "",
+    skillId: "",
+  });
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
 
-  const taxonomies = useQuery({
-    queryKey: ["authoring-taxonomies", userId],
-    queryFn: listAuthoringTaxonomies,
-  });
+  const filters = {
+    ...(taxonomy.taxonomyVersionId ? { taxonomyVersionId: taxonomy.taxonomyVersionId } : {}),
+    ...(taxonomy.skillId ? { skillId: taxonomy.skillId } : {}),
+    ...(search ? { search } : {}),
+  };
+  const filtered = status !== "" || Object.keys(filters).length > 0;
   const questions = useQuery({
-    queryKey: ["admin-questions", userId, status, taxonomyVersionId, offset],
+    queryKey: ["admin-questions", userId, status, filters, offset],
     queryFn: () =>
       listQuestions({
         limit: PAGE_SIZE,
         offset,
         ...(status ? { status } : {}),
-        ...(taxonomyVersionId ? { taxonomyVersionId } : {}),
+        ...filters,
       }),
     placeholderData: keepPreviousData,
   });
   const page = questions.data?.page;
+  const bulkAction = bulkActionFor(status, me);
 
   return (
     <main id="main-content" className="page stack stack--loose">
@@ -68,6 +92,11 @@ function QuestionBank({ userId }: { userId: string }) {
         description="اكتب السؤال، أرسله للمراجعة، ثم يُنشر بعد اعتماده. كل تعديل بعد النشر يكون في نسخة جديدة."
         action={
           <div className="row">
+            {hasPermission(me, ADMIN_PERMISSIONS.questionsReview) ? (
+              <Link href="/admin/questions/review" className="btn btn--ghost">
+                <Icon name="check" /> مراجعة متتابعة
+              </Link>
+            ) : null}
             <Link href="/admin/questions/generate" className="btn btn--ghost">
               <Icon name="spark" /> توليد بالذكاء الاصطناعي
             </Link>
@@ -101,31 +130,41 @@ function QuestionBank({ userId }: { userId: string }) {
               ))}
             </select>
           </div>
-          <div className="field">
-            <label className="field__label" htmlFor={`${id}-taxonomy`}>
-              نسخة التصنيف
-            </label>
-            <select
-              id={`${id}-taxonomy`}
-              className="field__input"
-              value={taxonomyVersionId}
-              onChange={(event) => {
-                setTaxonomyVersionId(event.target.value);
+          <TaxonomyFilter
+            userId={userId}
+            value={taxonomy}
+            onChange={(value) => {
+              setTaxonomy(value);
+              setOffset(0);
+            }}
+          />
+          <search>
+            <form
+              className="field"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setSearch(searchText.trim());
                 setOffset(0);
               }}
             >
-              <option value="">كل التصنيفات</option>
-              {taxonomies.data?.items.map((item) => (
-                <optgroup key={item.exam.id} label={item.exam.nameAr}>
-                  {item.versions.map((version) => (
-                    <option key={version.id} value={version.id}>
-                      {version.versionCode}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
+              <label className="field__label" htmlFor={`${id}-search`}>
+                بحث برمز السؤال أو نصه
+              </label>
+              <span className="row">
+                <input
+                  id={`${id}-search`}
+                  type="search"
+                  className="field__input"
+                  maxLength={200}
+                  value={searchText}
+                  onChange={(event) => setSearchText(event.target.value)}
+                />
+                <button type="submit" className="btn btn--small btn--ghost">
+                  بحث
+                </button>
+              </span>
+            </form>
+          </search>
         </div>
 
         {questions.isPending ? <Loading /> : null}
@@ -140,10 +179,20 @@ function QuestionBank({ userId }: { userId: string }) {
           <EmptyState
             title="لا توجد أسئلة هنا"
             description={
-              status || taxonomyVersionId
-                ? "لا توجد أسئلة تطابق هذا التصفية."
-                : "ابدأ بإضافة أول سؤال إلى البنك."
+              filtered ? "لا توجد أسئلة تطابق هذه التصفية." : "ابدأ بإضافة أول سؤال إلى البنك."
             }
+          />
+        ) : null}
+        {bulkAction && page ? (
+          <BulkMove
+            key={`${bulkAction}-${JSON.stringify(filters)}`}
+            action={bulkAction}
+            filters={filters}
+            total={page.total}
+            onDone={() => {
+              setOffset(0);
+              void queryClient.invalidateQueries({ queryKey: ["admin-questions", userId] });
+            }}
           />
         ) : null}
         {questions.data && questions.data.items.length > 0 ? (
@@ -154,7 +203,11 @@ function QuestionBank({ userId }: { userId: string }) {
                   href={`/admin/question-versions/${question.latestVersion.id}`}
                   className="admin-row__main"
                 >
-                  <strong>{question.latestVersion.stemPreview || "(سؤال بلا نص بعد)"}</strong>
+                  <strong>
+                    <DirectedPhrase
+                      text={question.latestVersion.stemPreview || "(سؤال بلا نص بعد)"}
+                    />
+                  </strong>
                   <span className="small muted">
                     <span dir="ltr">{question.stableCode}</span>
                     {` · ${TYPE_LABEL[question.latestVersion.questionType]} · النسخة ${question.latestVersion.versionNumber}`}

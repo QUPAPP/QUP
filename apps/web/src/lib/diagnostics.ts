@@ -1,4 +1,5 @@
 import type { RichContent, SessionType } from "./api";
+import { hasArabicLetters, isEnglish } from "./text-direction";
 
 /** The two diagnostics a student takes through the same question runner. */
 export type DiagnosticType = Extract<SessionType, "MINI_DIAGNOSTIC" | "FULL_DIAGNOSTIC">;
@@ -104,4 +105,41 @@ export function optionIndexForKey(key: string, optionCount: number): number | nu
   ];
   const index = candidates.find((candidate) => candidate >= 0);
   return index !== undefined && index < optionCount ? index : null;
+}
+
+/** The letters beside the options: A–D on an English question, أ–د on any other. */
+export type OptionScript = "arabic" | "latin";
+
+const writtenText = (content: RichContent): string =>
+  content.blocks.map((block) => (block.type === "text" ? block.text : "")).join(" ");
+
+export function optionScriptOf(question: {
+  stem: RichContent;
+  options: readonly { content: RichContent }[];
+}): OptionScript {
+  const contents = [question.stem, ...question.options.map((option) => option.content)];
+  return isEnglish(contents.map(writtenText).join(" ")) ? "latin" : "arabic";
+}
+
+/** An English question's options read from the left, mark and text alike. */
+export const optionRowDirection = (script: OptionScript): "ltr" | undefined =>
+  script === "latin" ? "ltr" : undefined;
+
+export function optionLabel(index: number, script: OptionScript): string {
+  if (script === "arabic") return optionLetter(index);
+  return LATIN_OPTION_KEYS.charAt(index).toUpperCase() || String(index + 1);
+}
+
+/**
+ * The option a key press chooses. Beside A–D the key marked A must work while
+ * the keyboard is still set to Arabic, where pressing it types "ش".
+ */
+export function optionIndexForPress(
+  press: { key: string; code: string },
+  optionCount: number,
+  script: OptionScript,
+): number | null {
+  const typedArabic = script === "latin" && hasArabicLetters(press.key);
+  const key = typedArabic ? press.code.replace(/^Key/, "") : press.key;
+  return optionIndexForKey(key, optionCount);
 }

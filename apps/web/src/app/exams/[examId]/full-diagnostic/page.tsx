@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorNotice, Loading } from "@/components/status";
 import { isApiError, startFullDiagnostic } from "@/lib/api";
 import { useRequireUser } from "@/lib/session";
+import { START_SESSION_QUERY } from "@/lib/start-session-query";
 
 /**
  * Create or locate the paid full diagnostic (PRD §6). The session page then
@@ -22,8 +23,7 @@ export default function FullDiagnosticPage() {
     queryKey: ["full-diagnostic-session", user?.id, examId],
     queryFn: () => startFullDiagnostic(examId),
     enabled: user !== null,
-    retry: false,
-    staleTime: 0,
+    ...START_SESSION_QUERY,
   });
 
   useEffect(() => {
@@ -64,7 +64,7 @@ export default function FullDiagnosticPage() {
     <main id="main-content" className="page page--focused stack stack--loose">
       <h1>التشخيص الكامل</h1>
       {session.isError ? (
-        <ErrorNotice error={session.error}>
+        <ErrorNotice error={session.error} onRetry={() => void session.refetch()}>
           <Link href={`/exams/${examId}/profile`} className="btn btn--small">
             ملف مهاراتي
           </Link>

@@ -1,8 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Fold } from "@/components/fold";
 import { Icon } from "@/components/icon";
 import { PricingPreview } from "@/components/pricing-preview";
 import { SampleSkillMap } from "@/components/sample-skill-map";
+import { TryQuestion } from "@/components/try-question";
 
 /** What sets QUP apart: product rules the platform enforces, not marketing numbers. */
 const principles: { title: string; body: string; earned?: boolean }[] = [
@@ -67,6 +69,8 @@ const questions = [
   },
 ];
 
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
 export default function LandingPage() {
   return (
     <main id="main-content" className="home">
@@ -85,8 +89,8 @@ export default function LandingPage() {
             <Link href="/register" className="btn btn--large">
               ابدأ التشخيص المجاني <Icon name="arrow" />
             </Link>
-            <a href="#how-it-works" className="text-link">
-              شاهد كيف يعمل
+            <a href="#try" className="text-link">
+              جرّب سؤالًا أولًا
             </a>
           </div>
           <p className="hero__assurance">
@@ -96,6 +100,8 @@ export default function LandingPage() {
         </div>
         <SampleSkillMap />
       </section>
+
+      <TryQuestion />
 
       <section className="loop" id="how-it-works" aria-labelledby="loop-title">
         <div className="loop__inner">

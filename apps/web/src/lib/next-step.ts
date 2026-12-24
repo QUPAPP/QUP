@@ -1,4 +1,4 @@
-import type { NextStep } from "./api";
+import type { ExamProgress, NextStep } from "./api";
 import { isRunnable, SESSION_TITLES } from "./diagnostics";
 
 /**
@@ -35,6 +35,42 @@ export function nextStepLink(step: NextStep, examId: string): { href: string; la
     case "ALL_MASTERED":
       return { href: `/exams/${examId}/profile`, label: "أتقنت كل المهارات — ملف مهاراتي" };
   }
+}
+
+/** Where a student without the exam's package stands, said only when the next step proves it. */
+function standingWithoutAccess(step: NextStep): string | null {
+  switch (step.type) {
+    case "RESUME_SESSION":
+      return "لديك جلسة لم تكتمل";
+    case "START_MINI_DIAGNOSTIC":
+      return "لم تبدأ بعد";
+    case "SUBSCRIBE":
+      return "أنهيت التشخيص المصغّر";
+    default:
+      return null;
+  }
+}
+
+/**
+ * An exam's row in the list: where the student stands and the button beside
+ * it. `progress` is "UNKNOWN" when it failed to load; the row then claims
+ * nothing, and the diagnostic page sorts out whether to start or resume.
+ */
+export function examEntry(
+  examId: string,
+  progress: ExamProgress | "NOT_STARTED" | "UNKNOWN",
+): { status: string | null; link: { href: string; label: string } } {
+  const diagnostic = `/exams/${examId}/diagnostic`;
+  if (progress === "UNKNOWN") {
+    return { status: null, link: { href: diagnostic, label: "التشخيص المصغّر" } };
+  }
+  if (progress === "NOT_STARTED") {
+    return { status: "لم تبدأ بعد", link: { href: diagnostic, label: "ابدأ التشخيص المجاني" } };
+  }
+  return {
+    status: progress.hasAccess ? "مشترك في الباقة" : standingWithoutAccess(progress.nextStep),
+    link: nextStepLink(progress.nextStep, examId),
+  };
 }
 
 /** The verb on the next step's button; the panel's heading already names the step. */

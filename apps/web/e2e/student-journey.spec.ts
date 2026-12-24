@@ -42,6 +42,8 @@ test("a new student signs up, finishes the free diagnostic, sees a result, and c
 
   const card = page.locator("article, li, section").filter({ hasText: DEMO_EXAM }).first();
   await card.getByRole("link", { name: "ابدأ التشخيص المجاني" }).click();
+  // The diagnostic can be taken once, so it begins only when the student says so.
+  await page.getByRole("button", { name: "ابدأ التشخيص" }).click();
   await expect(page).toHaveURL(/\/assessments\/[0-9a-f-]+$/);
 
   // Answer every question with its first option until the session ends. Each step waits for

@@ -1,4 +1,5 @@
 import type { MasteryState } from "@/lib/api";
+import { countText, QUESTIONS } from "@/lib/format";
 import { Fold } from "./fold";
 import { SkillRow, StateWord } from "./skill-row";
 import { Tiles } from "./skill-tiles";
@@ -61,7 +62,7 @@ export function SampleSkillMap() {
             key={row.skill}
             name={row.skill}
             state={stateFor(row.state)}
-            meta={`${row.answered} سؤالاً`}
+            meta={countText(row.answered, QUESTIONS)}
             share={row.correct / row.answered}
             figure={`${row.correct}/${row.answered}`}
           />

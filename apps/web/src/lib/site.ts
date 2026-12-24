@@ -10,6 +10,17 @@ export function siteUrl(): URL {
   return new URL(configured && URL.canParse(configured) ? configured : PRODUCTION_ADDRESS);
 }
 
+const TITLE_TEMPLATE = "%s — QUP";
+
+/**
+ * The title of a section that has pages with titles of their own. A section
+ * with a plain title ends the site's template for the pages below it
+ * (Next.js, generateMetadata "title.template"), so it has to state it again.
+ */
+export function nestedTitle(title: string): { default: string; template: string } {
+  return { default: title, template: TITLE_TEMPLATE };
+}
+
 /** Public pages a search engine should find. Everything else needs an account. */
 export const PUBLIC_PAGES = [
   { path: "/", priority: 1 },

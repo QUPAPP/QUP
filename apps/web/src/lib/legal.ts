@@ -5,18 +5,16 @@
  * so it moves LEGAL_UPDATED_AT with it.
  */
 
-export const LEGAL_UPDATED_AT = "2026-11-16";
+import { LEGAL_TITLES, type LegalSlug, REFUND_WINDOW_HOURS } from "./legal-facts";
 
-/** A paid plan can be refunded in full within this window after activation. */
-export const REFUND_WINDOW_HOURS = 48;
-
-export const LEGAL_CONTACT = {
-  email: "qupedu96@gmail.com",
-  phone: "0566450544",
-  phoneInternational: "+966566450544",
-} as const;
-
-export type LegalSlug = "terms" | "privacy" | "refund";
+export {
+  LEGAL_CONTACT,
+  LEGAL_SLUGS,
+  LEGAL_TITLES,
+  LEGAL_UPDATED_AT,
+  type LegalSlug,
+  REFUND_WINDOW_HOURS,
+} from "./legal-facts";
 
 export type LegalListItem = string | { term: string; text: string };
 
@@ -51,7 +49,7 @@ const refundWindow = `${REFUND_WINDOW_HOURS} ساعة`;
 
 const terms: LegalDocument = {
   slug: "terms",
-  title: "الشروط والأحكام",
+  title: LEGAL_TITLES.terms,
   summary: "القواعد التي تنظّم استخدامك لمنصة QUP واشتراكك فيها.",
   intro:
     "QUP منصة تعليمية تساعد الطلاب والطالبات على الاستعداد لاختبارات القدرات العامة والتحصيلي وSTEP، عبر أسئلة تدريبية وتحليل للأداء. تنظّم هذه الشروط علاقتك بالمنصة، وباستخدامك لها أو اشتراكك فيها فإنك توافق على ما يلي.",
@@ -202,7 +200,7 @@ const terms: LegalDocument = {
 
 const privacy: LegalDocument = {
   slug: "privacy",
-  title: "سياسة الخصوصية",
+  title: LEGAL_TITLES.privacy,
   summary: "ما البيانات التي نجمعها، وكيف نستخدمها ونحميها، وما حقوقك عليها.",
   intro:
     "نلتزم في QUP بحماية خصوصيتك. توضّح هذه السياسة البيانات التي نجمعها، وكيف نستخدمها ونشاركها ونحميها، والحقوق المكفولة لك وفق نظام حماية البيانات الشخصية في المملكة العربية السعودية.",
@@ -327,7 +325,7 @@ const privacy: LegalDocument = {
 
 const refund: LegalDocument = {
   slug: "refund",
-  title: "سياسة الاسترجاع",
+  title: LEGAL_TITLES.refund,
   summary: `استرجاع كامل المبلغ خلال ${refundWindow} من تفعيل الاشتراك.`,
   intro: `نريدك أن تشترك وأنت مطمئن. إذا لم يناسبك الاشتراك، يمكنك استرجاع كامل المبلغ خلال ${refundWindow} من تفعيله.`,
   highlights: [
@@ -395,6 +393,3 @@ const refund: LegalDocument = {
 };
 
 export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = { terms, privacy, refund };
-
-/** The order the documents appear in, wherever they are listed together. */
-export const LEGAL_SLUGS: readonly LegalSlug[] = ["terms", "privacy", "refund"];

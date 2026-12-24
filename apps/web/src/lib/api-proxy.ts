@@ -81,9 +81,73 @@ const UPSTREAM_TIMEOUT_MS = 30_000;
 const AI_UPSTREAM_TIMEOUT_MS = 120_000;
 const AI_ROUTE = /(^|\/)ai(\/|-|$)/;
 
-/** How long the proxy waits for the API on this path. */
+/** How long the proxy waits for the API to start answering on this path. */
 export function upstreamTimeoutMs(segments: readonly string[]): number {
   return AI_ROUTE.test(segments.join("/")) ? AI_UPSTREAM_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS;
+}
+
+/**
+ * The most one request may carry. Above the API's largest upload (an audio
+ * file as base64, about 11 MiB), so the API's own limit on each route still
+ * answers first; this one only keeps a body from filling this server's memory.
+ */
+export const MAX_REQUEST_BODY_BYTES = 12 * 1_048_576;
+
+export class RequestBodyTooLarge extends Error {}
+
+/**
+ * The whole request body, read no further than the limit. The declared length
+ * saves reading what is already too long; the bytes are counted all the same,
+ * because a chunked request declares nothing.
+ */
+export async function readLimitedBody(
+  request: { headers: Headers; body: ReadableStream<Uint8Array> | null },
+  maxBytes: number = MAX_REQUEST_BODY_BYTES,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (Number(request.headers.get("content-length") ?? 0) > maxBytes) {
+    throw new RequestBodyTooLarge();
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = request.body?.getReader();
+  for (let read = await reader?.read(); read && !read.done; read = await reader?.read()) {
+    size += read.value.byteLength;
+    if (size > maxBytes) {
+      await reader?.cancel();
+      throw new RequestBodyTooLarge();
+    }
+    chunks.push(read.value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
+/**
+ * fetch that gives up when no answer starts within `timeoutMs`. Only the wait
+ * is timed: once the headers are in, a long download on a slow phone may take
+ * as long as it needs. `cancelled` is the visitor leaving, before or after.
+ */
+export async function fetchWithin(
+  timeoutMs: number,
+  cancelled: AbortSignal,
+  target: URL,
+  init: RequestInit,
+): Promise<Response> {
+  const waiting = new AbortController();
+  const timer = setTimeout(() => waiting.abort(), timeoutMs);
+  try {
+    return await fetch(target, {
+      ...init,
+      signal: AbortSignal.any([waiting.signal, cancelled]),
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function upstreamUrl(

@@ -7,7 +7,8 @@ import { defineConfig, devices } from "@playwright/test";
  *
  *   QUP_E2E_DATABASE_URL=postgresql://qup:qup_test@127.0.0.1:55433/qup_db pnpm --filter @qup/web e2e
  *
- * The API must be built first (pnpm build).
+ * Both apps must be built first (pnpm build): the tests run what ships, not the development
+ * server, whose live reload can restart a page in the middle of a test.
  */
 
 const API_PORT = 3100;
@@ -27,8 +28,9 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: process.env.CI ? "github" : "list",
   use: {
-    // localhost, not 127.0.0.1: Next.js in development serves its scripts and live reload to localhost only.
     baseURL: `http://localhost:${WEB_PORT}`,
+    // The policy upgrades requests to https, which plain localhost has not. test/csp.test.ts covers it.
+    bypassCSP: true,
     locale: "ar-SA",
     trace: "retain-on-failure",
     ...devices["Desktop Chrome"],
@@ -56,11 +58,10 @@ export default defineConfig({
       },
     },
     {
-      // Development mode: production's CSP upgrades requests to https, which plain localhost has not.
-      command: `pnpm exec next dev --port ${WEB_PORT}`,
+      command: `pnpm exec next start --port ${WEB_PORT}`,
       url: `http://localhost:${WEB_PORT}/healthz`,
       reuseExistingServer: false,
-      timeout: 180_000,
+      timeout: 60_000,
       env: {
         API_INTERNAL_URL: `http://127.0.0.1:${API_PORT}`,
         PROXY_SHARED_SECRET: PROXY_SECRET,

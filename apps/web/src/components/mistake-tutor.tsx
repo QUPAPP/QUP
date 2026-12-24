@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
+import { DirectedPhrase, DirectedText } from "@/components/directed-text";
 import { Icon } from "@/components/icon";
 import { ErrorNotice } from "@/components/status";
 import { ERROR_TYPE_LABELS, explainMistake, getAiFeatures } from "@/lib/tutor-api";
@@ -48,9 +49,11 @@ export function MistakeTutor({
           <Icon name="spark" /> لماذا أخطأت؟
           {label ? <span className="badge">{label}</span> : null}
         </p>
-        <p>{result.explanation}</p>
+        <p>
+          <DirectedText text={result.explanation} />
+        </p>
         <p className="tutor__tip">
-          <strong>نصيحة:</strong> {result.tip}
+          <strong>نصيحة:</strong> <DirectedPhrase text={result.tip} />
         </p>
         <p className="small muted">شرح مولّد بالذكاء الاصطناعي ومبني على الإجابة المعتمدة.</p>
       </section>

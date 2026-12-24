@@ -13,7 +13,7 @@ import { QuestionPassage } from "@/components/question-passage";
 import { RichContent } from "@/components/rich-content";
 import { ErrorNotice, Loading } from "@/components/status";
 import { getTrainingMistakes, isApiError, type TrainingMistake } from "@/lib/api";
-import { optionLetter } from "@/lib/diagnostics";
+import { optionLabel, optionScriptOf } from "@/lib/diagnostics";
 import { formatDate } from "@/lib/format";
 import { filterMistakes, mistakeSkills } from "@/lib/mistakes";
 import { useRequireUser } from "@/lib/session";
@@ -56,7 +56,9 @@ export default function MistakesPage() {
         }
       />
       {mistakes.isPending ? <Loading /> : null}
-      {mistakes.isError ? <ErrorNotice error={mistakes.error} /> : null}
+      {mistakes.isError ? (
+        <ErrorNotice error={mistakes.error} onRetry={() => void mistakes.refetch()} />
+      ) : null}
       {mistakes.data ? <MistakeList examId={examId} items={mistakes.data.items} /> : null}
     </main>
   );
@@ -149,6 +151,7 @@ function MistakeList({ examId, items }: { examId: string; items: TrainingMistake
 }
 
 function MistakeCard({ examId, item }: { examId: string; item: TrainingMistake }) {
+  const script = optionScriptOf(item.question);
   return (
     <li className="card mistake-card stack">
       <div className="mistake-card__meta">
@@ -176,7 +179,7 @@ function MistakeCard({ examId, item }: { examId: string; item: TrainingMistake }
               </span>
               {correct ? <span className="mistake-tag">الإجابة الصحيحة</span> : null}
               {chosen && !correct ? <span className="mistake-tag">إجابتك</span> : null}
-              <span className="option-key">{optionLetter(index)}</span>
+              <span className="option-key">{optionLabel(index, script)}</span>
             </li>
           );
         })}

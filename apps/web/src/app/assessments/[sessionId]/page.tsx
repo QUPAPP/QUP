@@ -10,6 +10,7 @@ import { Icon } from "@/components/icon";
 import { ErrorNotice, Loading } from "@/components/status";
 import { getSession, startSession } from "@/lib/api";
 import { COMPLETION_LABELS, completionHref, isRunnable, SESSION_TITLES } from "@/lib/diagnostics";
+import { serverClockOffset } from "@/lib/exam-clock";
 import { useRequireUser } from "@/lib/session";
 
 /** Resumes a diagnostic or a training session at its next unanswered item. */
@@ -27,6 +28,8 @@ export default function AssessmentPage() {
     },
     enabled: user !== null,
     staleTime: 0,
+    // A connection coming back mid-question must not reload the session under the student.
+    refetchOnReconnect: false,
   });
 
   const data = session.data;
@@ -49,7 +52,9 @@ export default function AssessmentPage() {
           : "خذ وقتك في القراءة. كل إجابة تؤكدها تُحفظ، ويمكنك العودة لإكمال جلستك لاحقًا."}
       </p>
       {session.isPending || finishedHref ? <Loading label="جارٍ استعادة جلستك…" /> : null}
-      {session.isError ? <ErrorNotice error={session.error} /> : null}
+      {session.isError ? (
+        <ErrorNotice error={session.error} onRetry={() => void session.refetch()} />
+      ) : null}
       {data && type && data.status === "IN_PROGRESS" ? (
         <AssessmentQuestions
           key={sessionId}
@@ -70,6 +75,7 @@ export default function AssessmentPage() {
                 : undefined
           }
           deadline={type === "MOCK_EXAM" ? (data.deadline ?? undefined) : undefined}
+          clockOffset={serverClockOffset(data.serverTime, session.dataUpdatedAt)}
         />
       ) : data && !finishedHref ? (
         <p className="notice">هذه الجلسة غير متاحة للاستكمال.</p>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AdminGate } from "@/components/admin/admin-gate";
 import { ConfirmAction } from "@/components/admin/confirm-action";
+import { OutlineUpload } from "@/components/admin/outline-upload";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { TaxonomyTreeView } from "@/components/admin/taxonomy-tree";
 import { useTreeMutation } from "@/components/admin/tree-mutation";
@@ -104,6 +105,10 @@ function VersionAdmin({ userId, versionId }: { userId: string; versionId: string
           تغييرات أنشئ نسخة جديدة من صفحة الاختبار.
         </p>
       )}
+
+      {editable && tree.data.domains.length === 0 ? (
+        <OutlineUpload versionId={versionId} onDone={refresh} onStale={refresh} />
+      ) : null}
 
       <section className="card stack" aria-labelledby="tree-heading">
         <h2 id="tree-heading">الشجرة</h2>

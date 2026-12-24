@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 
 import { ErrorNotice, Loading } from "@/components/status";
 import { getPayment } from "@/lib/api";
+import { paymentReference } from "@/lib/format";
 import { useRequireUser } from "@/lib/session";
 
 const POLL_INTERVAL_MS = 3_000;
@@ -41,9 +42,10 @@ function PaymentStatus() {
 
   const [gaveUp, setGaveUp] = useState(false);
   useEffect(() => {
+    if (gaveUp) return;
     const timer = setTimeout(() => setGaveUp(true), MAX_WAIT_MS);
     return () => clearTimeout(timer);
-  }, []);
+  }, [gaveUp]);
 
   const payment = useQuery({
     queryKey: ["payment", paymentId],
@@ -55,7 +57,13 @@ function PaymentStatus() {
 
   if (!valid) return <p className="notice notice--error">رابط الدفع غير صحيح.</p>;
   if (payment.isPending) return <Loading label="جارٍ التحقق من الدفع…" />;
-  if (payment.isError) return <ErrorNotice error={payment.error} />;
+  if (payment.isError) {
+    return (
+      <ErrorNotice error={payment.error} onRetry={() => void payment.refetch()}>
+        <SupportReference paymentId={paymentId} />
+      </ErrorNotice>
+    );
+  }
 
   switch (payment.data.status) {
     case "SUCCEEDED":
@@ -78,10 +86,23 @@ function PaymentStatus() {
       return !gaveUp ? (
         <Loading label="بانتظار تأكيد الدفع من مزوّد الخدمة…" />
       ) : (
-        <p className="notice" role="status">
-          لم يصلنا تأكيد الدفع بعد. إذا أتممت الدفع فسيُفعَّل اشتراكك تلقائيًا خلال دقائق؛ حدّث الصفحة
-          لاحقًا.
-        </p>
+        <div className="notice" role="status">
+          <p>
+            لم يصلنا تأكيد الدفع بعد. إذا أتممت الدفع فسيُفعَّل اشتراكك تلقائيًا خلال دقائق، فلا تدفع
+            مرة أخرى.
+          </p>
+          <button
+            type="button"
+            className="btn btn--small"
+            onClick={() => {
+              setGaveUp(false);
+              void payment.refetch();
+            }}
+          >
+            تحقق الآن
+          </button>
+          <SupportReference paymentId={paymentId} />
+        </div>
       );
     case "REFUNDED":
       return (
@@ -91,10 +112,23 @@ function PaymentStatus() {
       );
     default:
       return (
-        <p className="notice notice--error" role="status">
-          لم تكتمل عملية الدفع، ولم يُخصم منك شيء. يمكنك المحاولة من جديد من{" "}
-          <Link href="/subscriptions">صفحة الباقات</Link>.
-        </p>
+        <div className="notice notice--error" role="status">
+          <p>
+            لم تكتمل عملية الدفع، ولم يُخصم منك شيء. يمكنك المحاولة من جديد من{" "}
+            <Link href="/subscriptions">صفحة الباقات</Link>.
+          </p>
+          <SupportReference paymentId={paymentId} />
+        </div>
       );
   }
+}
+
+/** What a student needs when the money left and the subscription did not arrive. */
+function SupportReference({ paymentId }: { paymentId: string }) {
+  return (
+    <p className="small">
+      إن بقيت المشكلة <Link href="/contact">فتواصل مع الدعم</Link> واذكر رقم العملية:{" "}
+      <bdi dir="ltr">{paymentReference(paymentId)}</bdi>
+    </p>
+  );
 }

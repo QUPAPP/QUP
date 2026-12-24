@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 
 import { ConfirmAction } from "@/components/admin/confirm-action";
+import { DirectedText } from "@/components/directed-text";
 import { EmptyState } from "@/components/empty-state";
 import { Icon } from "@/components/icon";
 import { PageHeading } from "@/components/page-heading";
@@ -21,10 +22,10 @@ import {
   sendChatMessage,
 } from "@/lib/tutor-api";
 
-/** Questions a student can start from when the chat is empty. */
+/** Questions a student can start from when the chat is empty. They suit every exam. */
 const STARTERS = [
   "كيف أذاكر هذا الاختبار في أسبوعين؟",
-  "اشرح لي طريقة حل أسئلة التناظر اللفظي.",
+  "ما الأخطاء الشائعة في هذا الاختبار، وكيف أتجنبها؟",
   "كيف أدير وقتي داخل الاختبار؟",
 ];
 
@@ -48,7 +49,7 @@ export default function AssistantPage() {
   if (features.isError) {
     return (
       <main id="main-content" className="page">
-        <ErrorNotice error={features.error} />
+        <ErrorNotice error={features.error} onRetry={() => void features.refetch()} />
       </main>
     );
   }
@@ -184,7 +185,9 @@ function Chat({
 
       <section className="card chat" aria-label="المحادثة">
         {history.isPending ? <Loading /> : null}
-        {history.isError ? <ErrorNotice error={history.error} /> : null}
+        {history.isError ? (
+          <ErrorNotice error={history.error} onRetry={() => void history.refetch()} />
+        ) : null}
         {history.data && messages.length === 0 && !locked ? (
           <div className="chat__empty stack">
             <p className="muted">ابدأ بسؤال، أو اختر واحدًا من هذه:</p>
@@ -212,7 +215,9 @@ function Chat({
               <span className="visually-hidden">
                 {message.role === "STUDENT" ? "أنت:" : "المساعد:"}
               </span>
-              <p>{message.content}</p>
+              <p>
+                <DirectedText text={message.content} />
+              </p>
             </li>
           ))}
           {send.isPending ? (

@@ -34,7 +34,9 @@ export default function ReassessmentResultPage() {
         description="خمسة أسئلة تتحقق من إتقانك للمهارة قبل أن تنتقل إلى المتقنة."
       />
       {result.isPending ? <Loading label="جارٍ حساب النتيجة…" /> : null}
-      {result.isError ? <ErrorNotice error={result.error} /> : null}
+      {result.isError ? (
+        <ErrorNotice error={result.error} onRetry={() => void result.refetch()} />
+      ) : null}
       {result.data ? <Outcome result={result.data} examId={examId} /> : null}
     </main>
   );

@@ -11,7 +11,7 @@ import { QuestionPassage } from "@/components/question-passage";
 import { RichContent } from "@/components/rich-content";
 import { ErrorNotice, Loading } from "@/components/status";
 import { getMockResult, getSession, type MockExamResult, type MockReviewItem } from "@/lib/api";
-import { optionLetter } from "@/lib/diagnostics";
+import { optionLabel, optionScriptOf } from "@/lib/diagnostics";
 import { accuracyText } from "@/lib/full-reassessment";
 import { durationText, type ReviewFilter, reviewFilterMatches } from "@/lib/mock-exam";
 import { useRequireUser } from "@/lib/session";
@@ -49,7 +49,9 @@ export default function MockResultPage() {
         description="نتيجتك بظروف الاختبار الحقيقي، ثم مراجعة كل سؤال بإجابته الصحيحة وشرحه."
       />
       {result.isPending ? <Loading label="جارٍ حساب نتيجتك…" /> : null}
-      {result.isError ? <ErrorNotice error={result.error} /> : null}
+      {result.isError ? (
+        <ErrorNotice error={result.error} onRetry={() => void result.refetch()} />
+      ) : null}
       {result.data ? <Summary result={result.data} /> : null}
       {examId ? (
         <div className="row">
@@ -154,6 +156,7 @@ const OUTCOME_LABELS: Record<MockReviewItem["outcome"], string> = {
 };
 
 function ReviewCard({ examId, item }: { examId: string; item: MockReviewItem }) {
+  const script = optionScriptOf(item.question);
   return (
     <li className="card mistake-card stack">
       <div className="mistake-card__meta">
@@ -179,7 +182,7 @@ function ReviewCard({ examId, item }: { examId: string; item: MockReviewItem }) 
               </span>
               {correct ? <span className="mistake-tag">الإجابة الصحيحة</span> : null}
               {chosen && !correct ? <span className="mistake-tag">إجابتك</span> : null}
-              <span className="option-key">{optionLetter(index)}</span>
+              <span className="option-key">{optionLabel(index, script)}</span>
             </li>
           );
         })}
