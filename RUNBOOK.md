@@ -68,14 +68,15 @@ The API limits requests per client address. Students reach it through qup-web, s
 each student's address. It proves it is qup-web with a shared secret.
 
 - **qup-backend:**
-  - `TRUST_PROXY=1`, for CranL's proxy in front of it. `true` is refused at start, because it would
+  - `TRUST_PROXY=2`, for CranL's CDN edge and proxy in front of it (qup-web: `WEB_TRUSTED_PROXY_HOPS=2`). `true` is refused at start, because it would
     trust addresses the client writes.
   - `PROXY_SHARED_SECRET`, at least 32 random characters. It is required in production.
 - **qup-web:** the same `PROXY_SHARED_SECRET`.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| qup-backend does not start: "TRUST_PROXY: must be false or the number of proxies" | `TRUST_PROXY=true` from before C4 | set `TRUST_PROXY=1` |
+| qup-backend does not start: "TRUST_PROXY: must be false or the number of proxies" | `TRUST_PROXY=true` from before C4 | set `TRUST_PROXY=2` |
+| Students get "too many attempts" together, or one machine sees `X-RateLimit-Remaining-Global` jump up and down on separate connections to the API | the proxy count no longer matches CranL's, so addresses are CranL's, not the students' | correct `TRUST_PROXY` and `WEB_TRUSTED_PROXY_HOPS`; right when one machine sees a single falling counter, through the site too |
 | qup-backend does not start: "PROXY_SHARED_SECRET: required in production" | secret missing | set it on both apps (§4a) |
 | every API call through the site fails with 500 | secret missing on qup-web | set it on qup-web |
 | many students get 429 on login at once | the secrets differ, so every student counts as qup-web | set the same value on both apps |

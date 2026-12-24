@@ -32,7 +32,7 @@ connected to (https://app.cranl.com/dashboard/github). A push to that branch red
 | --- | --- |
 | `NODE_ENV` | `production` |
 | `HOST` / `PORT` | `0.0.0.0` / `3000` |
-| `TRUST_PROXY` | `1` (CranL's proxy). `true` is refused since C4: it trusted client-written addresses |
+| `TRUST_PROXY` | `2` (CranL's CDN edge, then its proxy; measured 2026-12-24). `true` is refused since C4: it trusted client-written addresses |
 | `PROXY_SHARED_SECRET` | 32+ random characters (`openssl rand -hex 32`), the **same** value as qup-web's |
 | `DATABASE_URL` | `qup-db-prod`'s **external** address with `?sslmode=require` (see Current state for why not the internal host) |
 | `STREAM_API_KEY`, `STREAM_WEBHOOK_SECRET` | from Stream's dashboard — set in CranL, never in the repo |
@@ -82,11 +82,11 @@ buttons answer 503 until the variables are set.
 | --- | --- |
 | `API_INTERNAL_URL` | `https://api.qupedu.com` |
 | `PROXY_SHARED_SECRET` | the same value as qup-backend's (C4) |
-| `WEB_TRUSTED_PROXY_HOPS` | `1` behind CranL (the default); `0` only when the web app is published with no proxy in front |
+| `WEB_TRUSTED_PROXY_HOPS` | `2` behind CranL (CDN edge, then proxy). The default `1` would count students by CranL's edge servers, so they would share the sign-in limit; `0` only when the web app is published with no proxy in front |
 
 **Before the first deploy that includes C4:**
 
-- set `TRUST_PROXY=1` on qup-backend, and the same `PROXY_SHARED_SECRET` on both apps;
+- set `TRUST_PROXY=2` on qup-backend, `WEB_TRUSTED_PROXY_HOPS=2` on qup-web, and the same `PROXY_SHARED_SECRET` on both apps;
 - otherwise qup-backend refuses to start, and qup-web answers every API call with an error.
 
 Operations, alerts, backups and incidents: [RUNBOOK.md](RUNBOOK.md).

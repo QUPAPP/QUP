@@ -8,7 +8,7 @@ Fixed in this pass:
 
 - **AI limits under parallel requests.** Free trial and daily caps were counted before the model ran, so a burst of parallel requests could all pass one count. `AiRunner.exclusive` now lets a student have one chat message and one mistake explanation running at a time (`AI_REQUEST_IN_PROGRESS`, 409). The guard is per API process; with several instances each allows one.
 - **Study chat during a mock exam.** The chat is closed while the student's timed mock exam is running (`AI_CHAT_CLOSED_DURING_EXAM`), so it cannot be asked to solve the live questions.
-- **Client address when the web app is published directly.** `WEB_TRUSTED_PROXY_HOPS` (default 1, behind CranL) says how many proxies append to `X-Forwarded-For`; `0` (docker-compose) passes no address, since the client writes that header there.
+- **Client address when the web app is published directly.** `WEB_TRUSTED_PROXY_HOPS` (default 1; 2 behind CranL) says how many proxies append to `X-Forwarded-For`; `0` (docker-compose) passes no address, since the client writes that header there.
 
 Accepted for now (low; revisit before scale):
 
@@ -224,7 +224,7 @@ Implemented (C4, 2026-10-21):
   `Sec-Fetch-Site`, or by `Origin` for older browsers. This is a second line behind
   `SameSite=Lax`.
 - **Trusted client address for rate limits:**
-  - the API trusts a counted number of proxies (`TRUST_PROXY=1`), never every `X-Forwarded-For`
+  - the API trusts a counted number of proxies (`TRUST_PROXY=2`), never every `X-Forwarded-For`
     entry;
   - the web app never forwards the browser's `X-Forwarded-For`. It names the student in
     `x-qup-client-ip`, proven by `PROXY_SHARED_SECRET` (constant-time comparison, redacted from
