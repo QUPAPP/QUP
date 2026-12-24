@@ -4,6 +4,7 @@ import type { ActorContext } from "../../../common/actor.js";
 import type { ValidationIssue } from "../../../common/validation/zod-validation.pipe.js";
 import { type RichContent, richContentAssets } from "../domain/question-content.js";
 import { PassageNotFound, QuestionContentInvalid } from "../domain/questions.errors.js";
+import { stemPreview } from "../domain/stem-preview.js";
 import {
   PASSAGE_STORE,
   type Passage,
@@ -39,6 +40,16 @@ export class PassagesService {
       }));
     if (problems.length > 0) throw new QuestionContentInvalid(problems);
     return this.passages.create({ ...input, createdBy: actor.userId });
+  }
+
+  /**
+   * The id of the passage that is exactly this text, written once however many
+   * questions are about it. Its title, which only authors see, is its opening.
+   */
+  async withText(text: string, actor: ActorContext): Promise<string> {
+    const content: RichContent = { blocks: [{ type: "text", text }] };
+    const existing = await this.passages.findByContent(content);
+    return (existing ?? (await this.create({ title: stemPreview(content), content }, actor))).id;
   }
 
   async get(passageId: string): Promise<Passage> {

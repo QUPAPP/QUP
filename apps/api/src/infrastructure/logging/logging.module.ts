@@ -6,6 +6,7 @@ import { type DestinationStream, stdTimeFunctions } from "pino";
 import type { Options as HttpLoggerOptions } from "pino-http";
 
 import type { AppConfig } from "../../config/app-config.js";
+import { loggableError } from "./loggable-error.js";
 
 /**
  * Structured logging (OBSERVABILITY.md): JSON via pino, one line per request,
@@ -16,7 +17,9 @@ import type { AppConfig } from "../../config/app-config.js";
  * provider secrets. Defence in depth:
  *   1. the request serializer keeps only id, method and path — no headers, no
  *      query string (where tokens sometimes travel);
- *   2. redaction still covers headers and common secret field names, in case
+ *   2. the error serializer describes a failed query without the values it was
+ *      given (loggable-error.ts);
+ *   3. redaction still covers headers and common secret field names, in case
  *      anything logs a raw request or a payload directly.
  */
 
@@ -70,6 +73,7 @@ export function buildLoggerParams(config: AppConfig, destination?: DestinationSt
         path: pathOnly(req.url),
       }),
       res: (res: { statusCode?: number }) => ({ statusCode: res.statusCode }),
+      err: loggableError,
     },
     customLogLevel: (_req: IncomingMessage, res: ServerResponse, error?: Error) => {
       if (error || res.statusCode >= 500) return "error";

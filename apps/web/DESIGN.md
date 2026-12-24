@@ -178,7 +178,7 @@ The sidecar's eight-step OKLCH tonal ramps are synthesized panel previews, not a
 
 - **White (`white`)** is the base for cards, navigation, fields and public-page sections.
 - **Cool Canvas (`surface`)** separates work areas from white surfaces.
-- **Quiet Divider (`border`)** outlines fields and containers and separates repeated rows.
+- **Quiet Divider (`border`)** outlines containers and separates repeated rows. Fields use `rule-strong` (3.3:1 on white): the edge is all that marks an empty field.
 - **Reading Ink (`text`)** and **Supporting Ink (`text-muted`)** distinguish body content from secondary explanations.
 - **Light Supporting Ink (`on-navy-muted`)** preserves secondary text on navy panels.
 - **Raised Navy (`navy-elevated`)** and **Navy Divider (`navy-line`)** structure inset content on dark surfaces.
@@ -260,7 +260,7 @@ White, bordered and flat. The frontmatter `card` defines normal padding; small-s
 
 ### Inputs / Fields
 
-White fields have a muted border and minimum height (3rem). Focus changes the border to blue and adds the focus halo. Invalid fields use a red border and explicit linked error text. Keep visible labels and optional hints, with errors exposed through `aria-invalid` and `aria-describedby`. Password visibility has its own labeled button in the inline-end area; preserve input room for it and keep its pressed state accessible.
+White fields have a `rule-strong` border, 16px text (a smaller size makes an iPhone zoom the page) and minimum height (3rem). Focus changes the border to blue and adds the focus halo. Invalid fields use a red border and explicit linked error text. Keep visible labels and optional hints, with errors exposed through `aria-invalid` and `aria-describedby`. Password visibility has its own labeled button in the inline-end area; preserve input room for it and keep its pressed state accessible.
 
 ### Navigation
 

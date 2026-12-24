@@ -173,7 +173,10 @@ These are UI checks, not evidence of a completed full diagnostic or a real Strea
 `apps/web/e2e/`: the student journey in a real browser against the real API — sign-up with the
 consent tick, the free mini diagnostic to its result, then deleting the account — on a desktop and
 a phone viewport. Both apps are started by the config; the database must be a throwaway local one
-(`e2e/global-setup.ts` refuses any other host, then migrates and seeds the demo exam):
+(`e2e/global-setup.ts` refuses any other host, then migrates and seeds the demo exam). Since
+2026-12-24 they run the production build, not `next dev`: the development server's live reload
+sometimes reloaded a page over and over, so it never settled. What sets that off was not found;
+the code that asks for the reload exists only in the development server.
 
 ```bash
 pnpm build

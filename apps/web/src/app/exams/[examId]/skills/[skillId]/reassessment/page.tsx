@@ -10,6 +10,7 @@ import { ErrorNotice, Loading } from "@/components/status";
 import { isApiError, startReassessment } from "@/lib/api";
 import { answersText } from "@/lib/mastery-labels";
 import { useRequireUser } from "@/lib/session";
+import { START_SESSION_QUERY } from "@/lib/start-session-query";
 
 /**
  * Create or locate a skill reassessment (ADAPTIVE_ENGINE.md §13). Whether the
@@ -23,8 +24,7 @@ export default function ReassessmentStartPage() {
     queryKey: ["reassessment-session", user?.id, examId, skillId],
     queryFn: () => startReassessment(examId, skillId),
     enabled: user !== null,
-    retry: false,
-    staleTime: 0,
+    ...START_SESSION_QUERY,
   });
   const openElsewhere = isApiError(session.error, "REASSESSMENT_IN_PROGRESS")
     ? (session.error.details as { sessionId?: string } | undefined)?.sessionId
@@ -80,7 +80,9 @@ export default function ReassessmentStartPage() {
     <main id="main-content" className="page page--focused stack stack--loose">
       <h1>إعادة قياس المهارة</h1>
       {session.isError && !openElsewhere ? (
-        <ErrorNotice error={session.error}>{profileLink}</ErrorNotice>
+        <ErrorNotice error={session.error} onRetry={() => void session.refetch()}>
+          {profileLink}
+        </ErrorNotice>
       ) : (
         <Loading label="جارٍ تجهيز إعادة القياس…" />
       )}

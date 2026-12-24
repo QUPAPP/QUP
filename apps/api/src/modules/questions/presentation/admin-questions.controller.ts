@@ -20,6 +20,8 @@ import { Permission } from "../../rbac/permissions.js";
 import { RequirePermissions } from "../../rbac/require-permissions.js";
 import { QuestionsService } from "../application/questions.service.js";
 import {
+  type BulkVersionsBody,
+  bulkVersionsBody,
   type CreateQuestionBody,
   createQuestionBody,
   type DraftContentBody,
@@ -102,6 +104,29 @@ export class AdminQuestionsController {
     @Req() request: FastifyRequest,
   ): Promise<void> {
     await this.questions.archive(questionId, actorFrom(request));
+  }
+
+  @Post("question-versions/bulk/submit-review")
+  @RequirePermissions(Permission.QuestionsCreate)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "DRAFT → UNDER_REVIEW for up to 100 versions. Each answers with its error or null.",
+  })
+  async submitManyForReview(@Body(new ZodValidationPipe(bulkVersionsBody)) body: BulkVersionsBody) {
+    return { results: await this.questions.submitManyForReview(body.versionIds) };
+  }
+
+  @Post("question-versions/bulk/publish")
+  @RequirePermissions(Permission.QuestionsPublish)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "APPROVED → PUBLISHED for up to 100 versions (ADMIN). Each is audited.",
+  })
+  async publishMany(
+    @Body(new ZodValidationPipe(bulkVersionsBody)) body: BulkVersionsBody,
+    @Req() request: FastifyRequest,
+  ) {
+    return { results: await this.questions.publishMany(body.versionIds, actorFrom(request)) };
   }
 
   @Get("question-versions/:id")

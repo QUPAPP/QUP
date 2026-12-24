@@ -197,9 +197,12 @@ export class AuthService {
       throw new CurrentPasswordIncorrect();
     }
     const passwordHash = await this.hasher.hash(command.newPassword);
-    const now = this.clock.now();
-    await this.store.updatePasswordHash(principal.userId, passwordHash, now);
-    await this.store.revokeOtherSessions(principal.userId, principal.sessionId, now);
+    await this.store.changePassword({
+      userId: principal.userId,
+      passwordHash,
+      keepSessionId: principal.sessionId,
+      at: this.clock.now(),
+    });
     this.logger.info({ userId: principal.userId }, "Password changed");
   }
 

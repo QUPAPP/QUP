@@ -66,6 +66,9 @@ export interface RichContent {
   blocks: ContentBlock[];
 }
 
+/** A question's permanent, human-readable code (`questions.stable_code`), e.g. "QUP-GAT-0001". */
+export const QUESTION_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_.-]{1,63}$/;
+
 /** V1 supports choice questions only (OPEN_QUESTIONS.md #16c). */
 export type QuestionType = "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "TRUE_FALSE";
 

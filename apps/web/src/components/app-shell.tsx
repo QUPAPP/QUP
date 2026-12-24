@@ -9,6 +9,7 @@ import { useMe } from "@/lib/session";
 import { Brand } from "./brand";
 import { EmailVerifyBanner } from "./email-verify-banner";
 import { Icon, type IconName } from "./icon";
+import { IdentityBoundary } from "./identity-boundary";
 import { SignOutButton } from "./sign-out-button";
 import { TermsUpdateBanner } from "./terms-update-banner";
 
@@ -88,7 +89,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="workspace-content">
           {inSession ? null : <TermsUpdateBanner />}
           {inSession ? null : <EmailVerifyBanner />}
-          {children}
+          <IdentityBoundary>{children}</IdentityBoundary>
         </div>
         <nav className="mobile-nav" aria-label="التنقل على الجوال">
           {links.map((link) => (

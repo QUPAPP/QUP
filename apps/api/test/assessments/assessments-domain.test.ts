@@ -206,6 +206,54 @@ describe("diagnostic plan", () => {
   });
 });
 
+describe("diagnostic plan with more equal skills than questions", () => {
+  const equalSkills = (domain: string, count: number) =>
+    Array.from({ length: count }, (_, n) => ({
+      id: `${domain}-s${n}`,
+      weight: 1,
+      candidates: candidates(`${domain}-s${n}`, [0.5, 0.5, 0.5]),
+    }));
+  const subjects: PlanDomain[] = ["math", "physics"].map((id) => ({
+    id,
+    weight: 1,
+    skills: equalSkills(id, 10),
+  }));
+  const skillsOf = (seed: number, size: number, answered?: Map<string, number>) =>
+    planDiagnostic({
+      domains: subjects,
+      size,
+      targetDifficulty: 0.5,
+      random: seeded(seed),
+      ...(answered ? { answered } : {}),
+    }).map((item) => item.skillId);
+
+  it("does not test the first skills only: over students, every skill gets its turn", () => {
+    const met = new Set(Array.from({ length: 60 }, (_, seed) => skillsOf(seed, 6)).flat());
+    expect(met.size).toBe(20);
+  });
+
+  it("still gives a student as many different skills as there are questions", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 1000 }), (seed) => {
+        expect(new Set(skillsOf(seed, 6)).size).toBe(6);
+      }),
+    );
+  });
+
+  it("counts every earlier answer: the skills already measured take their share first", () => {
+    const answered = new Map([
+      ["math-s7", 1],
+      ["math-s9", 1],
+      ["physics-s5", 1],
+    ]);
+    for (let seed = 0; seed < 20; seed++) {
+      const added = skillsOf(seed, 10, answered);
+      expect(added).toHaveLength(7);
+      expect(added.filter((skill) => answered.has(skill))).toEqual([]);
+    }
+  });
+});
+
 // DOMAIN_MODEL.md §3 / TESTING.md: grading is the server's, from the stored key.
 describe("grading", () => {
   const single = [

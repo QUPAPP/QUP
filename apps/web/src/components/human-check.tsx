@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getSignUpOptions } from "@/lib/api";
 
 /** Cloudflare's widget script, loaded only on a page that shows the check. */
@@ -37,16 +37,21 @@ function loadTurnstile(): Promise<TurnstileApi> {
     const script = document.createElement("script");
     script.src = SCRIPT_URL;
     script.async = true;
-    script.onload = () =>
-      window.turnstile ? resolve(window.turnstile) : reject(new Error("Turnstile missing"));
-    script.onerror = () => {
+    const fail = (reason: string) => {
+      // Forgotten and taken off the page, so that trying again really loads it again.
       loading = null;
-      reject(new Error("Turnstile failed to load"));
+      script.remove();
+      reject(new Error(reason));
     };
+    script.onload = () =>
+      window.turnstile ? resolve(window.turnstile) : fail("Turnstile missing");
+    script.onerror = () => fail("Turnstile failed to load");
     document.head.append(script);
   });
   return loading;
 }
+
+const OPTIONS_RETRY_MS = 5_000;
 
 /** The site key, or null when this deployment has no human check (TURNSTILE_* unset). */
 export function useHumanCheckSiteKey(): string | null {
@@ -54,6 +59,8 @@ export function useHumanCheckSiteKey(): string | null {
     queryKey: ["sign-up-options"],
     queryFn: getSignUpOptions,
     staleTime: Number.POSITIVE_INFINITY,
+    // Unknown is not "no check": without the key the form can only be refused, so keep asking.
+    refetchInterval: (query) => (query.state.status === "error" ? OPTIONS_RETRY_MS : false),
   });
   return options.data?.captchaSiteKey ?? null;
 }
@@ -62,7 +69,8 @@ export function useHumanCheckSiteKey(): string | null {
  * Cloudflare Turnstile: usually invisible, sometimes one click. Hands the
  * form a token (or null when it expires); the API checks it with Cloudflare.
  * Remount it (change its key) after a failed submission to get a new token:
- * each one is good for a single check.
+ * each one is good for a single check. The form's button waits for the token,
+ * so a check that cannot load says so and offers to load again.
  */
 export function HumanCheck({
   siteKey,
@@ -74,12 +82,20 @@ export function HumanCheck({
   onToken: (token: string | null) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const report = useRef(onToken);
   report.current = onToken;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt loads the widget again
   useEffect(() => {
     let widgetId: string | null = null;
     let cancelled = false;
+    const fail = () => {
+      if (cancelled) return;
+      report.current(null);
+      setFailed(true);
+    };
     loadTurnstile()
       .then((turnstile) => {
         if (cancelled || !container.current) return;
@@ -87,17 +103,42 @@ export function HumanCheck({
           sitekey: siteKey,
           action,
           language: "ar",
-          callback: (token) => report.current(token),
+          callback: (token) => {
+            setFailed(false);
+            report.current(token);
+          },
           "expired-callback": () => report.current(null),
-          "error-callback": () => report.current(null),
+          "error-callback": fail,
         });
       })
-      .catch(() => report.current(null));
+      .catch(fail);
     return () => {
       cancelled = true;
       if (widgetId !== null) window.turnstile?.remove(widgetId);
     };
-  }, [siteKey, action]);
+  }, [siteKey, action, attempt]);
 
-  return <div ref={container} className="human-check" />;
+  return (
+    <>
+      <div ref={container} className="human-check" />
+      {failed ? (
+        <div className="notice notice--error" role="alert">
+          <p>
+            تعذّر التحقق من أنك لست روبوتًا، ولا يكتمل الطلب بدونه. تأكد من اتصالك، وأوقف مانع
+            الإعلانات لهذه الصفحة إن كنت تستخدمه.
+          </p>
+          <button
+            type="button"
+            className="btn btn--ghost btn--small"
+            onClick={() => {
+              setFailed(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
 }

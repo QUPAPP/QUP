@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { type Database, tables } from "@qup/db";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import { DATABASE } from "../../../infrastructure/database/database.module.js";
 import { PgErrorCode, pgErrorInfo } from "../../../infrastructure/database/postgres-errors.js";
@@ -28,6 +28,8 @@ export interface QuestionAssetStore {
   }): Promise<{ asset: QuestionAsset; created: boolean }>;
   findBySha256(sha256: string): Promise<QuestionAsset | null>;
   find(assetId: string): Promise<QuestionAsset | null>;
+  /** Images named by SHA-256 or by id → asset id; whatever names no image is absent. */
+  imageIds(references: readonly string[]): Promise<Map<string, string>>;
   /** The kind of each id that exists; unknown ids are absent. */
   kindsOf(assetIds: readonly string[]): Promise<Map<string, AssetKind>>;
 }
@@ -81,6 +83,28 @@ export class DrizzleQuestionAssetStore implements QuestionAssetStore {
       .where(eq(questionAssets.id, assetId))
       .limit(1);
     return row ?? null;
+  }
+
+  async imageIds(references: readonly string[]): Promise<Map<string, string>> {
+    const named = new Set(references);
+    if (named.size === 0) return new Map();
+    const rows = await this.db
+      .select({ id: questionAssets.id, sha256: questionAssets.sha256 })
+      .from(questionAssets)
+      .where(
+        and(
+          eq(questionAssets.kind, "IMAGE"),
+          or(
+            inArray(questionAssets.sha256, [...named]),
+            inArray(sql`${questionAssets.id}::text`, [...named]),
+          ),
+        ),
+      );
+    return new Map(
+      rows.flatMap(({ id, sha256 }) =>
+        [id, sha256].filter((name) => named.has(name)).map((name): [string, string] => [name, id]),
+      ),
+    );
   }
 
   async kindsOf(assetIds: readonly string[]): Promise<Map<string, AssetKind>> {

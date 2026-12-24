@@ -113,6 +113,8 @@ export interface AssessmentSession {
   progress?: { answered: number; total: number };
   /** Mock exam only: when the clock runs out (ISO time). */
   deadline?: string | null;
+  /** The server's now (ISO time), the clock `deadline` is on; absent from an older API. */
+  serverTime?: string;
 }
 
 export interface SessionHistoryEntry extends AssessmentSession {
@@ -189,6 +191,8 @@ interface Labelled {
 export interface PreliminaryResult {
   score: { correct: number; total: number; percentage: number };
   level: Labelled;
+  /** Every diagnostic level, lowest first; absent from an API older than the page. */
+  levels?: Labelled[];
   strengths: { skill: string; rating: Labelled }[];
   weaknesses: { skill: string; rating: Labelled }[];
   nextStep: { type: "SUBSCRIBE"; message: string } | null;

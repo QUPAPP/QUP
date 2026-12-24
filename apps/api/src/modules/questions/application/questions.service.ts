@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 
 import type { ActorContext } from "../../../common/actor.js";
+import { DomainError } from "../../../common/errors/domain-error.js";
 import type { ValidationIssue } from "../../../common/validation/zod-validation.pipe.js";
 import { CATALOG_LOOKUP, type CatalogLookup } from "../../catalog/catalog.contract.js";
 import { publishabilityProblems, structuralProblems } from "../domain/content-rules.js";
@@ -28,6 +29,14 @@ import { PassagesService } from "./passages.service.js";
 import { QuestionAssetsService } from "./question-assets.service.js";
 
 const STABLE_CODE_RANDOM_BYTES = 6;
+/** Versions moved at the same time by a bulk action; most database connections stay free. */
+const BULK_AT_ONCE = 5;
+
+/** What a bulk action did with one version: `error` is null when it moved, else why it did not. */
+export interface BulkOutcome {
+  versionId: string;
+  error: string | null;
+}
 
 /**
  * Question bank workflow (WORKFLOWS.md §7, PRD §10–11):
@@ -137,6 +146,19 @@ export class QuestionsService {
     await this.store.publish(version, actor);
   }
 
+  /**
+   * Submitting and publishing are mechanical, so they may be done for many
+   * versions at once, each checked as if alone. Approval is a person's
+   * judgement of one question (PRD §11) and has no bulk form.
+   */
+  submitManyForReview(versionIds: readonly string[]): Promise<BulkOutcome[]> {
+    return eachVersion(versionIds, (id) => this.submitForReview(id));
+  }
+
+  publishMany(versionIds: readonly string[], actor: ActorContext): Promise<BulkOutcome[]> {
+    return eachVersion(versionIds, (id) => this.publish(id, actor));
+  }
+
   async archive(questionId: string, actor: ActorContext): Promise<void> {
     const question = await this.get(questionId);
     if (question.archivedAt) return; // already archived: idempotent
@@ -198,6 +220,31 @@ export class QuestionsService {
     }
     if (problems.length > 0) throw new QuestionContentInvalid(problems);
   }
+}
+
+/** Runs the action on each version; a refused one is reported and never stops the others. */
+async function eachVersion(
+  versionIds: readonly string[],
+  action: (versionId: string) => Promise<void>,
+): Promise<BulkOutcome[]> {
+  const outcomes: BulkOutcome[] = [];
+  for (let start = 0; start < versionIds.length; start += BULK_AT_ONCE) {
+    const slice = versionIds.slice(start, start + BULK_AT_ONCE);
+    outcomes.push(
+      ...(await Promise.all(
+        slice.map(async (versionId): Promise<BulkOutcome> => {
+          try {
+            await action(versionId);
+            return { versionId, error: null };
+          } catch (error) {
+            if (!(error instanceof DomainError)) throw error;
+            return { versionId, error: error.code };
+          }
+        }),
+      )),
+    );
+  }
+  return outcomes;
 }
 
 function assertPublishable(version: QuestionVersionDetail): void {

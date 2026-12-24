@@ -63,6 +63,9 @@ function toQuestionType(value: string): QuestionType {
   return value as QuestionType;
 }
 
+/** `%` and `_` in a search are literal characters, not wildcards. */
+const likePattern = (search: string) => `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
 /** Constraint and guard violations become domain errors; everything else is rethrown. */
 function translate(error: unknown): never {
   if (error instanceof DomainError) throw error;
@@ -212,7 +215,20 @@ export class DrizzleQuestionStore implements QuestionStore {
     if (filter.taxonomyVersionId) {
       conditions.push(sql`l.taxonomy_version_id = ${filter.taxonomyVersionId}`);
     }
+    if (filter.skillId) {
+      conditions.push(sql`EXISTS (
+        SELECT 1 FROM question_skill_mappings m LEFT JOIN subskills ss ON ss.id = m.subskill_id
+        WHERE m.question_version_id = l.id AND m.role = 'PRIMARY'
+          AND COALESCE(m.skill_id, ss.skill_id) = ${filter.skillId})`);
+    }
+    if (filter.search) {
+      const pattern = likePattern(filter.search);
+      conditions.push(sql`(q.stable_code ILIKE ${pattern} OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(l.stem_content -> 'blocks') block
+        WHERE block ->> 'text' ILIKE ${pattern}))`);
+    }
     const where = sql.join(conditions, sql` AND `);
+    const order = filter.order === "CODE" ? sql`q.stable_code` : sql`q.created_at DESC, q.id`;
     const latest = sql`
       SELECT DISTINCT ON (question_id)
         id, question_id, version_number, status, question_type, taxonomy_version_id, updated_at,
@@ -237,7 +253,7 @@ export class DrizzleQuestionStore implements QuestionStore {
              l.taxonomy_version_id, l.updated_at, l.stem_content
       FROM questions q JOIN (${latest}) l ON l.question_id = q.id
       WHERE ${where}
-      ORDER BY q.created_at DESC, q.id
+      ORDER BY ${order}
       LIMIT ${filter.limit} OFFSET ${filter.offset}`);
 
     const [count] = await this.db.execute<{ total: number }>(sql`

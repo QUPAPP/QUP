@@ -101,7 +101,13 @@ export type NewPaymentResult =
 
 /** What settling did. Everything but SETTLED means nothing changed. */
 export type SettleResult = "SETTLED" | "ALREADY_SETTLED" | "REFUNDED_EARLIER";
-export type RefundResult = "REFUNDED" | "ALREADY_REFUNDED" | "NEVER_PAID";
+/** What refunding did. Everything but REFUNDED means nothing changed. */
+export type RefundResult =
+  | "REFUNDED"
+  | "ALREADY_REFUNDED"
+  | "NEVER_PAID"
+  /** The refunded provider payment is not the one that settled this payment. */
+  | "SETTLED_BY_ANOTHER";
 
 export interface BillingStore {
   /* Plans */
@@ -142,7 +148,10 @@ export interface BillingStore {
     input: { studentId: string; examId: string; durationDays: number | null },
     actor: ActorContext,
   ): Promise<Entitlement>;
-  /** ACTIVE → REVOKED, audited; null when it does not exist. Idempotent. */
+  /**
+   * ACTIVE → REVOKED, audited; null when it does not exist. Idempotent. Periods
+   * queued behind it move forward (`periodsPulledForward`) in the same transaction.
+   */
   revokeEntitlement(entitlementId: string, actor: ActorContext): Promise<Entitlement | null>;
   /**
    * Queues the "ends soon" email for active, time-limited entitlements ending
@@ -197,7 +206,11 @@ export interface BillingStore {
     confirmation: { providerPaymentId: string; paidAt: Date },
     actor: ActorContext,
   ): Promise<SettleResult>;
-  /** Full refund: SUCCEEDED → REFUNDED and its entitlements → REVOKED, in one transaction. */
+  /**
+   * Full refund, in one transaction: SUCCEEDED → REFUNDED, its entitlements →
+   * REVOKED, and what was queued behind them moves forward (`periodsPulledForward`).
+   * Only the provider payment that settled it can refund it.
+   */
   refundPayment(
     paymentId: string,
     confirmation: { providerPaymentId: string },

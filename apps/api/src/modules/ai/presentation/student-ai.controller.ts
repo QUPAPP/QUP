@@ -73,7 +73,7 @@ export class StudentAiController {
   @AiEndpoint()
   @ApiOperation({
     summary:
-      "Explain the student's latest wrong training answer on a question, and the likely error.",
+      "Explain the student's latest wrong answer on a question, in training or a finished mock exam, and the likely error.",
   })
   async explainMistake(
     @CurrentPrincipal() principal: Principal,

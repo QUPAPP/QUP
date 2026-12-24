@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { type Database, tables } from "@qup/db";
-import { count, desc, eq, ilike, inArray } from "drizzle-orm";
+import { asc, count, desc, eq, ilike, inArray, sql } from "drizzle-orm";
 
 import { DATABASE } from "../../../infrastructure/database/database.module.js";
 import type { RichContent } from "../domain/question-content.js";
@@ -26,6 +26,8 @@ export interface PassageStore {
     createdBy: string | null;
   }): Promise<Passage>;
   find(passageId: string): Promise<Passage | null>;
+  /** The oldest passage with exactly this content. */
+  findByContent(content: RichContent): Promise<Passage | null>;
   findMany(passageIds: readonly string[]): Promise<Map<string, Passage>>;
   list(filter: {
     search?: string | undefined;
@@ -64,6 +66,16 @@ export class DrizzlePassageStore implements PassageStore {
       .select(columns)
       .from(questionPassages)
       .where(eq(questionPassages.id, passageId))
+      .limit(1);
+    return row ? toPassage(row) : null;
+  }
+
+  async findByContent(content: RichContent): Promise<Passage | null> {
+    const [row] = await this.db
+      .select(columns)
+      .from(questionPassages)
+      .where(sql`${questionPassages.content} = ${JSON.stringify(content)}::jsonb`)
+      .orderBy(asc(questionPassages.createdAt), asc(questionPassages.id))
       .limit(1);
     return row ? toPassage(row) : null;
   }

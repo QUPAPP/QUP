@@ -41,6 +41,9 @@ type EmailRequest = z.infer<typeof payload>;
  * a message the provider rejects for good is logged and dropped, not retried
  * forever. Safe to run twice for one event: the delivery's idempotency key is
  * derived from what the email is about, so the provider sends it once.
+ *
+ * Without email configured it is paused: what is owed waits in the outbox
+ * instead of being marked done with nobody told.
  */
 @Injectable()
 export class EmailNotificationHandler implements OutboxHandler {
@@ -55,18 +58,15 @@ export class EmailNotificationHandler implements OutboxHandler {
     @InjectPinoLogger(EmailNotificationHandler.name) private readonly logger: PinoLogger,
   ) {}
 
+  paused(): boolean {
+    return !this.email.enabled;
+  }
+
   async handle(event: OutboxRecord): Promise<void> {
     const parsed = payload.safeParse(event.payload);
     if (!parsed.success) {
       // A malformed event never becomes valid by waiting: drop it, loudly.
       this.logger.error({ eventId: event.id }, "Email request has an unreadable payload");
-      return;
-    }
-    if (!this.email.enabled) {
-      this.logger.warn(
-        { eventId: event.id, kind: parsed.data.kind },
-        "Email is not configured; notification skipped",
-      );
       return;
     }
 

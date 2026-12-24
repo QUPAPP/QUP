@@ -128,7 +128,7 @@ export class AdminBillingController {
   @ApiOperation({
     summary: "Settle (or refund) a payment by asking the provider about its payment. Audited.",
     description:
-      "For a student who paid but whose webhook never arrived. Only the provider's answer counts: 422 PROVIDER_PAYMENT_DOES_NOT_MATCH (amount or currency), 422 PROVIDER_PAYMENT_NOT_PAID, 409 PROVIDER_PAYMENT_ALREADY_USED (it settled another payment), 503 when the provider cannot be reached.",
+      "For a student who paid but whose webhook never arrived. Only the provider's answer counts: 422 PROVIDER_PAYMENT_DOES_NOT_MATCH (amount or currency), 422 PROVIDER_PAYMENT_NOT_PAID, 409 PROVIDER_PAYMENT_ALREADY_USED (it settled another payment), 409 PAYMENT_SETTLED_BY_ANOTHER_PROVIDER_PAYMENT (it was refunded, but is not what paid for this one), 503 when the provider cannot be reached.",
   })
   async reconcilePayment(
     @Param("id", uuid) id: string,

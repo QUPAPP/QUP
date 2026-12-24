@@ -34,7 +34,7 @@ function fakeStore(overrides: Partial<AuthStore> = {}): AuthStore {
     findCredentialsByPhone: async () => null,
     createStudent: unexpected,
     createAdmin: unexpected,
-    grantRole: unexpected,
+    promoteToAdmin: unexpected,
     findProfile: async (id) => ({
       id,
       email: "s@qup.test",
@@ -47,7 +47,7 @@ function fakeStore(overrides: Partial<AuthStore> = {}): AuthStore {
     }),
     findCredentialsById: async () => null,
     updateDisplayName: unexpected,
-    updatePasswordHash: unexpected,
+    changePassword: unexpected,
     loadAccess: async () => ({ roles: ["STUDENT"], permissions: [] }),
     recordLogin: async () => {},
     createSession: async () => "session-1",
@@ -227,14 +227,12 @@ describe("changePassword", () => {
     ).rejects.toBeInstanceOf(CurrentPasswordIncorrect);
   });
 
-  it("stores the new hash and signs out every other session", async () => {
-    const update = vi.fn(async () => {});
-    const revoke = vi.fn(async () => 2);
+  it("stores the new hash and signs out every other session, as one change", async () => {
+    const change = vi.fn(async () => {});
     const auth = service(
       fakeStore({
         findCredentialsById: async () => credentials("ACTIVE"),
-        updatePasswordHash: update,
-        revokeOtherSessions: revoke,
+        changePassword: change,
       }),
       fakeHasher("correct horse battery"),
     );
@@ -242,8 +240,12 @@ describe("changePassword", () => {
       currentPassword: "correct horse battery",
       newPassword: "new passphrase",
     });
-    expect(update).toHaveBeenCalledWith("user-1", "hash(new passphrase)", NOW);
-    expect(revoke).toHaveBeenCalledWith("user-1", "session-1", NOW);
+    expect(change).toHaveBeenCalledExactlyOnceWith({
+      userId: "user-1",
+      passwordHash: "hash(new passphrase)",
+      keepSessionId: "session-1",
+      at: NOW,
+    });
   });
 });
 

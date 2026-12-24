@@ -37,11 +37,12 @@ function plainText(content: RichContent | null): string | null {
 }
 
 /**
- * A personalised explanation of a student's own wrong training answer
- * (AI_INTEGRATION.md "Student Explanation", "Error Classification"). For
- * subscribers of the exam only (OPEN_QUESTIONS.md #18). Grounded on the
- * stored answer key and the reviewed explanation; the classification is
- * shown to the student and never touches mastery.
+ * A personalised explanation of a student's own wrong answer, in training or
+ * in a finished mock exam (AI_INTEGRATION.md "Student Explanation", "Error
+ * Classification"). For subscribers of the exam only (OPEN_QUESTIONS.md #18).
+ * Grounded on the stored answer key, the question's reading passage and the
+ * reviewed explanation; the classification is shown to the student and never
+ * touches mastery.
  */
 @Injectable()
 export class StudentTutorService {
@@ -113,6 +114,7 @@ function inputOf(mistake: StudentMistake) {
         isCorrect: option.isCorrect,
       })),
     },
+    passage: plainText(mistake.passage),
     chosenKeys: mistake.chosenKeys,
     approvedExplanation: plainText(mistake.explanation),
     skillName: mistake.skillName,

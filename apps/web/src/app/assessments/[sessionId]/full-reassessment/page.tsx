@@ -39,7 +39,9 @@ export default function FullReassessmentResultPage() {
         description="نسبة الإجابات الصحيحة الآن وفي قياسك السابق. مستواك الدقيق في كل مهارة في ملف مهاراتك."
       />
       {result.isPending ? <Loading label="جارٍ حساب المقارنة…" /> : null}
-      {result.isError ? <ErrorNotice error={result.error} /> : null}
+      {result.isError ? (
+        <ErrorNotice error={result.error} onRetry={() => void result.refetch()} />
+      ) : null}
       {result.data ? <Comparison result={result.data} /> : null}
       {session.data ? (
         <div className="row">

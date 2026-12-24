@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { listMyPayments, type Payment, type PaymentStatus } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, paymentReference } from "@/lib/format";
 import { formatPrice } from "@/lib/messages";
 import { useCurrentUser } from "@/lib/session";
 import { ErrorNotice, Loading } from "./status";
@@ -26,7 +26,8 @@ export function PaymentHistory() {
   });
 
   if (payments.isPending) return <Loading label="جارٍ تحميل سجل المدفوعات…" />;
-  if (payments.isError) return <ErrorNotice error={payments.error} />;
+  if (payments.isError)
+    return <ErrorNotice error={payments.error} onRetry={() => void payments.refetch()} />;
   if (payments.data.items.length === 0) {
     return <p className="small muted">لا توجد مدفوعات بعد.</p>;
   }
@@ -55,7 +56,7 @@ function PaymentRow({ payment }: { payment: Payment }) {
         <span className="small muted">
           {formatDateTime(payment.paidAt ?? payment.createdAt)}
           <span aria-hidden="true"> · </span>
-          <bdi dir="ltr">#{payment.id.slice(0, 8)}</bdi>
+          <bdi dir="ltr">{paymentReference(payment.id)}</bdi>
         </span>
         {refundable && payment.refundableUntil ? (
           <span className="small muted">

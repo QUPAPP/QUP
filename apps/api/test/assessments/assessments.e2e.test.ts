@@ -531,6 +531,14 @@ describe("the preliminary result", () => {
       kind: "PRELIMINARY",
       score: { correct: 3, total: 8, percentage: 38 },
       level: { code: "NEEDS_FOUNDATION", label: "يحتاج تأسيس" },
+      // The whole scale, lowest first: labels only, never the percentage bounds.
+      levels: [
+        { code: "NEEDS_FOUNDATION", label: "يحتاج تأسيس" },
+        { code: "BEGINNER", label: "مبتدئ" },
+        { code: "INTERMEDIATE", label: "متوسط" },
+        { code: "GOOD", label: "جيد" },
+        { code: "ADVANCED", label: "متقدم" },
+      ],
       strengths: [
         { skill: skillAt.get(1), rating: veryGood },
         { skill: skillAt.get(2), rating: veryGood },
@@ -635,5 +643,34 @@ describe("the preliminary result", () => {
     const response = await call(studentB, "GET", `/assessments/${sessionId}/result`);
     expect(response.statusCode).toBe(404);
     expect(errorCode(response)).toBe("ASSESSMENT_NOT_FOUND");
+  });
+});
+
+describe("the OpenAPI document", () => {
+  it("describes the session's server clock and the result's level scale", async () => {
+    const { paths } = (await app.inject({ method: "GET", url: "/api/openapi.json" })).json<{
+      paths: Record<
+        string,
+        {
+          get: {
+            responses: Record<
+              string,
+              { content?: Record<string, { schema: { properties: Record<string, unknown> } }> }
+            >;
+          };
+        }
+      >;
+    }>();
+    const propertiesOf = (path: string) =>
+      paths[path]?.get.responses["200"]?.content?.["application/json"]?.schema.properties;
+
+    const session = propertiesOf("/api/v1/assessments/{sessionId}");
+    expect(session).toMatchObject({
+      deadline: { type: "string", format: "date-time" },
+      serverTime: { type: "string", format: "date-time" },
+    });
+    expect(propertiesOf("/api/v1/assessments/{sessionId}/result")).toMatchObject({
+      levels: { type: "array", items: { required: ["code", "label"] } },
+    });
   });
 });

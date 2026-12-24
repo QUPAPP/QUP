@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useState } from "react";
 
 import { AssessmentHistory, SESSION_STATUS_LABELS } from "@/components/assessment-history";
@@ -14,13 +13,7 @@ import {
   StrengthsPanel,
 } from "@/components/dashboard-overview";
 import { ErrorNotice, Loading } from "@/components/status";
-import {
-  getDashboard,
-  isApiError,
-  listAssessmentHistory,
-  listExams,
-  type SessionStatus,
-} from "@/lib/api";
+import { getDashboard, listAssessmentHistory, listExams, type SessionStatus } from "@/lib/api";
 import { firstName } from "@/lib/dashboard-view";
 import { useCurrentUser, useRequireUser } from "@/lib/session";
 
@@ -75,7 +68,9 @@ export default function DashboardPage() {
       </header>
 
       {dashboard.isPending && user ? <Loading /> : null}
-      {dashboard.isError ? <ErrorNotice error={dashboard.error} /> : null}
+      {dashboard.isError ? (
+        <ErrorNotice error={dashboard.error} onRetry={() => void dashboard.refetch()} />
+      ) : null}
 
       {isNewStudent ? (
         <StartPanel diagnosticHref={onlyExam ? `/exams/${onlyExam.id}/diagnostic` : "/exams"} />
@@ -123,15 +118,7 @@ export default function DashboardPage() {
           {identity.isError ? <ErrorNotice error={identity.error} /> : null}
           {!identity.isError && history.isPending ? <Loading /> : null}
           {history.isError ? (
-            <ErrorNotice error={history.error}>
-              {isApiError(history.error, "UNAUTHENTICATED") ? (
-                <Link href="/login">تسجيل الدخول مجددًا</Link>
-              ) : (
-                <button type="button" className="btn btn--ghost" onClick={() => history.refetch()}>
-                  إعادة المحاولة
-                </button>
-              )}
-            </ErrorNotice>
+            <ErrorNotice error={history.error} onRetry={() => void history.refetch()} />
           ) : null}
           {user && !identity.isError && history.isSuccess ? (
             <AssessmentHistory items={history.data.items} />

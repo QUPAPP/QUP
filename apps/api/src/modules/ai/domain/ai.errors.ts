@@ -88,6 +88,16 @@ export class AiStudyChatOff extends DomainError {
   }
 }
 
+/** The chat prepares students for exams they can take: the exam is unknown or not ACTIVE. */
+export class AiExamNotAvailable extends DomainError {
+  readonly code = "EXAM_NOT_AVAILABLE";
+  readonly kind = "NOT_FOUND";
+
+  constructor() {
+    super("The exam is not available.");
+  }
+}
+
 /** A student's daily allowance of study chat messages is used up. */
 export class AiChatLimitReached extends DomainError {
   readonly code = "AI_CHAT_LIMIT_REACHED";
@@ -127,13 +137,13 @@ export class AiStudentExplanationsOff extends DomainError {
   }
 }
 
-/** Explanations are for questions the student got wrong in training, after answering. */
+/** Explanations are for questions the student got wrong in training or in a finished mock exam. */
 export class AiMistakeNotFound extends DomainError {
   readonly code = "MISTAKE_NOT_FOUND";
   readonly kind = "NOT_FOUND";
 
   constructor() {
-    super("You have no wrong training answer on this question.");
+    super("You have no wrong answer to explain on this question.");
   }
 }
 

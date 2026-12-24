@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { acceptTerms } from "@/lib/api";
-import { LEGAL_UPDATED_AT } from "@/lib/legal";
+import { LEGAL_UPDATED_AT } from "@/lib/legal-facts";
 import { ME_QUERY_KEY, useMe } from "@/lib/session";
 import { Icon } from "./icon";
 import { ErrorNotice } from "./status";

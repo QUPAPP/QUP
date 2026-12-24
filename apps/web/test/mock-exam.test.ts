@@ -8,7 +8,7 @@ import {
   isRunnable,
   SESSION_TITLES,
 } from "../src/lib/diagnostics";
-import { durationText, reviewFilterMatches } from "../src/lib/mock-exam";
+import { durationText, handInQuestion, reviewFilterMatches } from "../src/lib/mock-exam";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -28,6 +28,16 @@ describe("mock exam", () => {
       "/api/v1/assessments/s1/mock-result",
       expect.anything(),
     );
+  });
+
+  it.each([
+    [1, "بقي سؤال واحد دون إجابة."],
+    [2, "بقي سؤالان دون إجابة."],
+    [5, "بقي 5 أسئلة دون إجابة."],
+    [40, "بقي 40 سؤالًا دون إجابة."],
+    [null, "قد تكون لديك أسئلة دون إجابة."],
+  ])("counts %s unanswered questions in correct Arabic before handing in", (left, opening) => {
+    expect(handInQuestion(left).startsWith(opening)).toBe(true);
   });
 
   it("plays in the session runner and ends on its own result", () => {

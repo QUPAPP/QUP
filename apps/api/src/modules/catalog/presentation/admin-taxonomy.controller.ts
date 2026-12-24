@@ -30,6 +30,8 @@ import {
   createSkillBody,
   createSubskillBody,
   nodeTypeParam,
+  type OutlineBody,
+  outlineBody,
   type UpdateDomainBody,
   type UpdateSkillBody,
   type UpdateSubskillBody,
@@ -68,6 +70,40 @@ export class AdminTaxonomyController {
     @Req() request: FastifyRequest,
   ): Promise<TaxonomyVersionView> {
     return toVersionView(await this.taxonomy.publish(versionId, actorFrom(request)));
+  }
+
+  @Post("taxonomy-versions/:id/outline")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: "Add many domains with their skills to a DRAFT version, all or nothing.",
+    description: "409 TAXONOMY_CODE_TAKEN when a code repeats, in the request or in the version.",
+  })
+  async addOutline(
+    @Param("id", new ZodValidationPipe(uuidParam)) versionId: string,
+    @Body(new ZodValidationPipe(outlineBody)) body: OutlineBody,
+  ): Promise<{ domains: number; skills: number }> {
+    const { domains } = await this.taxonomy.addOutline(
+      versionId,
+      body.domains.map(({ skills, ...domain }) => ({
+        code: domain.code,
+        name: domain.name,
+        description: domain.description ?? null,
+        weight: domain.weight,
+        skills: skills.map((skill) => ({
+          code: skill.code,
+          name: skill.name,
+          description: skill.description ?? null,
+          weight: skill.weight,
+          masteryThreshold: skill.masteryThreshold ?? null,
+          priorityWeight: skill.priorityWeight,
+          minCoverage: skill.minCoverage,
+        })),
+      })),
+    );
+    return {
+      domains: domains.length,
+      skills: domains.reduce((count, domain) => count + domain.skills.length, 0),
+    };
   }
 
   @Post("domains")

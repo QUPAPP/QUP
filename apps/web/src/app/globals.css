@@ -216,6 +216,25 @@
     vertical-align: middle;
     padding-inline: 0.15em;
   }
+  /*
+   * Question and chat text: each paragraph reads the way its own letters ask for
+   * (lib/text-direction.ts), starts at its own side, and keeps its line breaks.
+   */
+  :where(.directed-text) {
+    display: block;
+    text-align: start;
+    white-space: pre-line;
+  }
+  :where(.directed-text + .directed-text) {
+    margin-top: 0.5em;
+  }
+  /* Options stay beside their mark, so a "-1" among them does not jump across the row. */
+  :where(.option__content .directed-text) {
+    text-align: right;
+  }
+  :where([dir="ltr"] > .option__content .directed-text) {
+    text-align: left;
+  }
   /* A formula KaTeX could not read shows its source; make it readable, not alarming. */
   :where(.math .katex-error) {
     font-family: ui-monospace, "Cascadia Mono", monospace;
@@ -1139,6 +1158,11 @@
     font-size: 0.82rem;
     min-width: 9.5rem;
   }
+  @media (max-width: 900px) {
+    :where(.history-filter .field__input) {
+      font-size: 1rem;
+    }
+  }
   :where(.history-list) {
     list-style: none;
     padding: 0;
@@ -1427,17 +1451,19 @@
     min-width: 0;
     min-height: 2.95rem;
     padding: 0.65rem 0.9rem;
-    border: 1px solid var(--color-border-strong);
+    /* The edge is all that marks an empty field, so it must read on its own (3:1). */
+    border: 1px solid var(--color-rule-strong);
     border-radius: var(--radius-small);
     background: var(--color-white);
     color: var(--color-text);
-    font-size: 0.92rem;
+    /* Under 16px, an iPhone zooms the page when the field is tapped. */
+    font-size: 1rem;
     transition:
       border-color var(--motion-fast),
       box-shadow var(--motion-fast);
   }
   :where(.field__input:hover) {
-    border-color: #b6c4d4;
+    border-color: var(--color-text-muted);
   }
   :where(.field__input:focus) {
     border-color: var(--color-blue);
@@ -2959,6 +2985,16 @@
   }
   :where(.exam-clock--low strong) {
     color: var(--color-danger);
+  }
+  /* The question takes focus as it appears; the header and the clock must not cover it. */
+  :where(.question-meta [tabindex="-1"]) {
+    scroll-margin-top: 8.5rem;
+  }
+  @media (max-width: 900px) {
+    /* Phones keep the 3.5rem workspace header at the top; the clock stops under it. */
+    :where(.workspace .exam-clock) {
+      top: calc(3.5rem + var(--space-2));
+    }
   }
   :where(.question-end--confirm) {
     display: flex;
@@ -4674,8 +4710,10 @@
   }
   :where(.chat__message > p) {
     margin: 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  :where(.chat__message .directed-text) {
+    white-space: pre-wrap;
   }
   :where(.chat__message--student) {
     align-self: flex-start;
@@ -4861,5 +4899,160 @@
     overflow-y: auto;
     line-height: 2;
     white-space: pre-line;
+  }
+}
+
+/* Landing: a question from each exam, tried without an account. */
+@layer components {
+  :where(.try) {
+    background: var(--color-white);
+    border-top: 1px solid var(--color-border);
+  }
+  :where(.try__inner) {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    align-items: start;
+    gap: 4rem;
+    max-width: var(--content-width);
+    margin-inline: auto;
+    padding: 5rem 2rem;
+  }
+  :where(.try__intro) {
+    display: grid;
+    gap: 1.1rem;
+  }
+  :where(.try__intro h2) {
+    font-size: clamp(1.6rem, 2.4vw, 2rem);
+    line-height: 1.6;
+  }
+  :where(.try__card) {
+    display: grid;
+    gap: 1.25rem;
+    box-shadow: var(--shadow);
+  }
+  :where(.try__stem) {
+    color: var(--color-navy);
+    font-size: 1.2rem;
+    font-weight: 600;
+    line-height: 1.9;
+  }
+  :where(.try__options) {
+    display: grid;
+    gap: 0.7rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  :where(.try__options .option) {
+    width: 100%;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+  :where(.try__options .option:focus-visible) {
+    box-shadow: var(--focus-ring);
+    outline: none;
+  }
+  :where(.try__options .option[aria-disabled="true"]) {
+    cursor: default;
+  }
+  :where(.try__outcome:not(:empty)) {
+    display: grid;
+    justify-items: start;
+    gap: 0.9rem;
+  }
+  :where(.try__verdict) {
+    color: var(--color-danger);
+    font-weight: 600;
+  }
+  :where(.try__verdict[data-correct="true"]) {
+    color: var(--color-success);
+  }
+  :where(.try__outcome .review) {
+    width: 100%;
+    line-height: 1.9;
+  }
+  @media (max-width: 900px) {
+    :where(.try__inner) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2rem;
+      padding: 3.5rem 1.25rem;
+    }
+  }
+}
+
+/* What to know before the free diagnostic. */
+@layer components {
+  :where(.intro-facts) {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-white);
+    list-style: none;
+  }
+  :where(.intro-facts li) {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1.15rem 1.35rem;
+  }
+  :where(.intro-facts li + li) {
+    border-top: 1px solid var(--color-border);
+  }
+  :where(.intro-facts .icon) {
+    flex-shrink: 0;
+    margin-top: 0.3rem;
+    color: var(--color-blue);
+  }
+  :where(.intro-facts h2) {
+    font-size: 1rem;
+    line-height: 1.8;
+  }
+  :where(.intro-facts p) {
+    color: var(--color-text-muted);
+    font-size: 0.95rem;
+  }
+}
+
+/* The five diagnostic levels, lowest at the start edge, with the student's own marked. */
+@layer components {
+  :where(.level-scale) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+    margin: 0.5rem 0;
+    padding: 0;
+    list-style: none;
+  }
+  :where(.level-scale li) {
+    display: grid;
+    align-content: start;
+    gap: 0.35rem;
+    color: var(--color-text-muted);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  :where(.level-scale__bar) {
+    height: 0.6rem;
+    border-radius: var(--radius-fold);
+    background: var(--color-border);
+  }
+  :where(.level-scale [data-state="passed"] .level-scale__bar) {
+    background: var(--color-border-strong);
+  }
+  :where(.level-scale [data-state="current"] .level-scale__bar) {
+    background: var(--color-blue);
+  }
+  :where(.level-scale [data-state="current"] .level-scale__label) {
+    color: var(--color-navy);
+    font-weight: 700;
+  }
+  :where(.level-scale__you) {
+    color: var(--color-blue);
+    font-size: 0.78rem;
+    font-weight: 600;
   }
 }

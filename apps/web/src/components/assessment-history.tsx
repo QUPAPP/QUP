@@ -18,7 +18,7 @@ const SESSION_TYPE_LABELS: Record<SessionType, string> = {
   PRACTICE: "تدريب",
   ADAPTIVE_TRAINING: "تدريب تكيفي",
   SKILL_REASSESSMENT: "إعادة قياس مهارة",
-  FULL_REASSESSMENT: "إعادة القياس الشامل",
+  FULL_REASSESSMENT: "إعادة التشخيص الشامل",
   MOCK_EXAM: "اختبار محاكٍ",
 };
 const PERCENT = 100;

@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Post } from "@nestjs/common";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { DrizzleQueryError } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { DomainError } from "../src/common/errors/domain-error.js";
@@ -12,6 +13,8 @@ import {
 } from "./support/test-app.js";
 
 const LEAKED_SECRET = "leaked-secret-9f2c";
+const LEAKED_EMAIL = "sara@example.com";
+const LEAKED_HASH = "argon2id-hash-71ce";
 
 class ProbeConflict extends DomainError {
   readonly code = "PROBE_CONFLICT";
@@ -30,6 +33,15 @@ class ProbeController {
   @Get("crash")
   crash(): never {
     throw new Error(`connect failed: postgresql://admin:${LEAKED_SECRET}@db/qup`);
+  }
+
+  @Get("failed-insert")
+  failedInsert(): never {
+    throw new DrizzleQueryError(
+      'insert into "users" ("email", "password_hash") values ($1, $2)',
+      [LEAKED_EMAIL, LEAKED_HASH],
+      new Error("the connection was closed"),
+    );
   }
 
   @Post("echo")
@@ -223,6 +235,17 @@ describe("logging", () => {
 
     const line = logs.text.split("\n").find((l) => l.includes(requestId) && l.includes("stack"));
     expect(line, "server log should hold the stack for this request").toBeDefined();
+  });
+
+  it("logs a failed query by its SQL and cause, never by the values it was given", async () => {
+    const response = await app.inject({ method: "GET", url: "/api/v1/probe/failed-insert" });
+    expect(response.statusCode).toBe(500);
+
+    expect(logs.text).not.toContain(LEAKED_EMAIL);
+    expect(logs.text).not.toContain(LEAKED_HASH);
+    // Still enough to find the fault.
+    expect(logs.text).toContain("values ($1, $2)");
+    expect(logs.text).toContain("the connection was closed");
   });
 });
 

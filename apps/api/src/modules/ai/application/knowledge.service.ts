@@ -85,11 +85,15 @@ export class KnowledgeService {
     return passages.map((passage) => passage.text);
   }
 
-  /** Passages that match a student's message; none when nothing matches (no padding). */
+  /**
+   * Passages that match a student's message; none when nothing matches (no
+   * padding). References only: an EXAMPLE may hold live questions with their
+   * answers, and guides generation alone (AI_INTEGRATION.md "Knowledge Library").
+   */
   async chatReferences(examId: string, message: string): Promise<ChatReference[]> {
     const passages = await this.store.search({
       examId,
-      kinds: ["REFERENCE", "EXAMPLE"],
+      kinds: ["REFERENCE"],
       skillId: null,
       terms: searchTerms(message),
       limit: CHAT_REFERENCES_MAX,

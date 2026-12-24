@@ -226,6 +226,76 @@ describe("adaptive training", () => {
     expect(errorCode(after)).toBe("TRAINING_REQUIRES_ACCESS");
   });
 
+  it("lets a student whose access ended close the session, and stops recommending it", async () => {
+    const exam = await liveExam(10);
+    const student = await register("train-lapsed");
+    await grantAccess(student, exam.examId);
+    const sessionId = await started(student, exam);
+    const pending = await current(student, sessionId);
+    const nextStep = async () => {
+      const dashboard = await call(student.token, "GET", "/me/dashboard");
+      return dashboard
+        .json<{ exams: { exam: { id: string }; nextStep: { type: string } }[] }>()
+        .exams.find((card) => card.exam.id === exam.examId)?.nextStep.type;
+    };
+    expect(await nextStep()).toBe("RESUME_SESSION");
+
+    await e2eSql`
+      UPDATE entitlements SET ends_at = now() - interval '1 minute'
+      WHERE student_id = ${student.id} AND exam_id = ${exam.examId}`;
+    expect(await nextStep()).toBe("START_MINI_DIAGNOSTIC");
+
+    // Not even the question already shown can be read again or answered.
+    const shown = await call(student.token, "GET", `/assessments/${sessionId}/current-item`);
+    expect(shown.statusCode).toBe(403);
+    expect(errorCode(shown)).toBe("TRAINING_REQUIRES_ACCESS");
+    const answered = await answer(student, sessionId, pending.item?.id ?? "", CORRECT);
+    expect(answered.statusCode).toBe(403);
+    expect(errorCode(answered)).toBe("TRAINING_REQUIRES_ACCESS");
+    expect(answered.payload).not.toContain("correctOptionKeys");
+
+    const ended = await call(student.token, "POST", `/assessments/${sessionId}/complete`);
+    expect(ended.statusCode, ended.payload).toBe(200);
+    expect(ended.json()).toMatchObject({ status: "COMPLETED" });
+  });
+
+  it("lets them close a session they opened but never started", async () => {
+    const exam = await liveExam(3);
+    const student = await register("train-lapsed-created");
+    await grantAccess(student, exam.examId);
+    const id = (await startTraining(student, exam.examId)).json<{ id: string }>().id;
+    await e2eSql`DELETE FROM entitlements WHERE student_id = ${student.id}`;
+    // As the session page does: start, then nothing but ending is allowed.
+    await call(student.token, "POST", `/assessments/${id}/start`);
+    const refused = await call(student.token, "GET", `/assessments/${id}/current-item`);
+    expect(errorCode(refused)).toBe("TRAINING_REQUIRES_ACCESS");
+    const ended = await call(student.token, "POST", `/assessments/${id}/complete`);
+    expect(ended.json()).toMatchObject({ status: "COMPLETED" });
+  });
+
+  it("still answers a retry of an answer stored before the access ended", async () => {
+    const exam = await liveExam(10);
+    const student = await register("train-lapsed-retry");
+    await grantAccess(student, exam.examId);
+    const sessionId = await started(student, exam);
+    const item = await current(student, sessionId);
+    const send = () =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/assessments/${sessionId}/items/${item.item?.id ?? ""}/answer`,
+        cookies: { [COOKIE]: student.token },
+        headers: { "idempotency-key": "0e0e4c54-5a51-4c1b-9d43-0c5c4d9f2a11" },
+        payload: { answer: { optionKey: CORRECT } },
+      });
+    const first = await send();
+    await e2eSql`
+      UPDATE entitlements SET ends_at = now() - interval '1 minute'
+      WHERE student_id = ${student.id} AND exam_id = ${exam.examId}`;
+    const retry = await send();
+    expect(retry.statusCode, retry.payload).toBe(200);
+    expect(retry.json()).toEqual(first.json());
+  });
+
   it("creates one item when the next question is asked for twice at once", async () => {
     const exam = await liveExam(5);
     const student = await register("train-race");

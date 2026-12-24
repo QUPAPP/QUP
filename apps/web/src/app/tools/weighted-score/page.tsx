@@ -3,9 +3,10 @@ import type { Metadata } from "next";
 import { WeightedScoreCalculator } from "./calculator";
 
 export const metadata: Metadata = {
-  title: "حاسبة النسبة الموزونة | QUP",
+  title: "حاسبة النسبة الموزونة",
   description:
     "احسب نسبتك الموزونة للقبول الجامعي من معدل الثانوية ودرجتي القدرات والتحصيلي، بأوزان جامعتك.",
+  alternates: { canonical: "/tools/weighted-score" },
 };
 
 export default function WeightedScorePage() {

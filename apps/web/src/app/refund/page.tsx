@@ -7,6 +7,7 @@ const document = LEGAL_DOCUMENTS.refund;
 export const metadata: Metadata = {
   title: document.title,
   description: document.summary,
+  alternates: { canonical: "/refund" },
 };
 
 export default function RefundPage() {

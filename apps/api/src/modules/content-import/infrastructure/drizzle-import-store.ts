@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { type Database, tables } from "@qup/db";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 
 import { DATABASE } from "../../../infrastructure/database/database.module.js";
 import { OutboxEventType, writeOutbox } from "../../../infrastructure/outbox/outbox.js";
@@ -71,8 +71,8 @@ type ItemRow = Pick<
   | "createdAt"
 > & { payload: ItemSelect["normalizedPayload"]; errors: ItemSelect["validationErrors"] };
 
-/** Rows are inserted in chunks: one statement per thousand parameters is plenty. */
-const INSERT_CHUNK = 200;
+/** Rows are written in chunks: one statement per thousand parameters is plenty. */
+const WRITE_CHUNK = 200;
 /** Items are created in row order; ties (same transaction time) fall back to their locator number. */
 const rowOrder = [
   asc(importItems.createdAt),
@@ -108,9 +108,9 @@ export class DrizzleImportStore implements ImportStore {
         })
         .returning(batchColumns);
       if (!batch) throw new Error("Import batch insert returned no row.");
-      for (let start = 0; start < input.rows.length; start += INSERT_CHUNK) {
+      for (let start = 0; start < input.rows.length; start += WRITE_CHUNK) {
         await tx.insert(importItems).values(
-          input.rows.slice(start, start + INSERT_CHUNK).map((row) => ({
+          input.rows.slice(start, start + WRITE_CHUNK).map((row) => ({
             batchId: batch.id,
             sourceLocator: row.locator,
             normalizedPayload: { raw: row.raw } satisfies ItemPayload,
@@ -175,16 +175,17 @@ export class DrizzleImportStore implements ImportStore {
     },
   ): Promise<void> {
     return this.db.transaction(async (tx) => {
-      for (const item of input.items) {
-        await tx
-          .update(importItems)
-          .set({
-            status: item.status,
-            normalizedPayload: item.payload,
-            validationErrors: item.errors,
-            duplicateOfQuestionId: item.duplicateOfQuestionId,
-          })
-          .where(and(eq(importItems.id, item.id), eq(importItems.batchId, batchId)));
+      for (let start = 0; start < input.items.length; start += WRITE_CHUNK) {
+        const chunk = JSON.stringify(input.items.slice(start, start + WRITE_CHUNK));
+        await tx.execute(sql`
+          UPDATE import_items i SET
+            status = outcome.status::import_item_status,
+            normalized_payload = outcome.payload,
+            validation_errors = outcome.errors,
+            duplicate_of_question_id = outcome."duplicateOfQuestionId"
+          FROM jsonb_to_recordset(${chunk}::text::jsonb) AS outcome(
+            id uuid, status text, payload jsonb, errors jsonb, "duplicateOfQuestionId" uuid)
+          WHERE i.id = outcome.id AND i.batch_id = ${batchId}`);
       }
       await tx
         .update(importBatches)
@@ -228,6 +229,20 @@ export class DrizzleImportStore implements ImportStore {
       .update(importItems)
       .set({ resultingQuestionVersionId: questionVersionId })
       .where(eq(importItems.id, itemId));
+  }
+
+  async importedByAnotherRow(questionVersionId: string, itemId: string): Promise<boolean> {
+    const [other] = await this.db
+      .select({ id: importItems.id })
+      .from(importItems)
+      .where(
+        and(
+          eq(importItems.resultingQuestionVersionId, questionVersionId),
+          ne(importItems.id, itemId),
+        ),
+      )
+      .limit(1);
+    return other !== undefined;
   }
 
   async recordRejected(itemId: string, errors: string[]): Promise<void> {

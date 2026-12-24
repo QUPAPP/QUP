@@ -98,6 +98,17 @@ export interface QuestionListFilters {
   offset: number;
   status?: QuestionVersionStatus;
   taxonomyVersionId?: string;
+  skillId?: string;
+  /** Part of the question's code or wording. */
+  search?: string;
+  /** CODE keeps the questions of one file, and of one passage, together. */
+  order?: "NEWEST" | "CODE";
+}
+
+/** What a bulk action did with one version: `error` is null when it moved. */
+export interface BulkOutcome {
+  versionId: string;
+  error: string | null;
 }
 
 /** The body the API takes for a draft's content (questions.dto.ts). */
@@ -157,6 +168,9 @@ export const listQuestions = (filters: QuestionListFilters) => {
   });
   if (filters.status) query.set("status", filters.status);
   if (filters.taxonomyVersionId) query.set("taxonomyVersionId", filters.taxonomyVersionId);
+  if (filters.skillId) query.set("skillId", filters.skillId);
+  if (filters.search) query.set("search", filters.search);
+  if (filters.order) query.set("order", filters.order);
   return api<QuestionList>(`/admin/questions?${query}`);
 };
 
@@ -190,6 +204,51 @@ export const reviewVersion = (
 
 export const publishVersion = (versionId: string) =>
   api<void>(`/admin/question-versions/${versionId}/publish`, { method: "POST" });
+
+export type BulkAction = "submit-review" | "publish";
+
+/** The status a question must have for the action to apply to it. */
+export const BULK_FROM = { "submit-review": "DRAFT", publish: "APPROVED" } as const;
+
+const BULK_SIZE = 100;
+
+/**
+ * Applies the action to every question matching the filters, a slice at a
+ * time. A moved question leaves the filtered list, so the next slice starts
+ * after the refused ones only. Returns how many moved and why others did not.
+ */
+export async function moveAllVersions(
+  action: BulkAction,
+  filters: Pick<QuestionListFilters, "taxonomyVersionId" | "skillId" | "search">,
+  onProgress?: (moved: number) => void,
+): Promise<{ moved: number; refused: Record<string, number> }> {
+  const refused: Record<string, number> = {};
+  let moved = 0;
+  let offset = 0;
+  for (;;) {
+    const { items } = await listQuestions({
+      ...filters,
+      status: BULK_FROM[action],
+      order: "CODE",
+      limit: BULK_SIZE,
+      offset,
+    });
+    if (items.length === 0) return { moved, refused };
+    const { results } = await api<{ results: BulkOutcome[] }>(
+      `/admin/question-versions/bulk/${action}`,
+      { method: "POST", body: { versionIds: items.map((item) => item.latestVersion.id) } },
+    );
+    for (const { error } of results) {
+      if (error === null) {
+        moved += 1;
+      } else {
+        refused[error] = (refused[error] ?? 0) + 1;
+        offset += 1;
+      }
+    }
+    onProgress?.(moved);
+  }
+}
 
 /* --------------------------- authoring context ---------------------------- */
 

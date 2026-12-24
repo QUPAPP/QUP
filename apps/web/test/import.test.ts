@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { type ImportBatch, uploadImport } from "../src/lib/import-api";
+import { createImportDrafts, type ImportBatch, uploadImport } from "../src/lib/import-api";
 import {
   BATCH_STATUS_LABELS,
   formFromBatch,
   ITEM_STATUS_LABELS,
+  mayIncludeDuplicate,
   rowErrorLabel,
   toProcessBody,
 } from "../src/lib/import-mapping";
@@ -56,6 +57,10 @@ describe("question import", () => {
       explanation: "",
       difficulty: "",
       source: "",
+      code: "",
+      passage: "",
+      image: "",
+      imageAlt: "",
     });
     const used = formFromBatch({
       ...batch,
@@ -72,6 +77,8 @@ describe("question import", () => {
         taxonomyVersionId: "v1",
         options: ["أ", "", "ب", "", "", ""],
         difficulty: "الصعوبة",
+        code: "الرمز",
+        passage: "القطعة",
       }),
     ).toEqual({
       taxonomyVersionId: "v1",
@@ -81,8 +88,38 @@ describe("question import", () => {
         correctAnswer: "الصحيحة",
         skill: "المهارة",
         difficulty: "الصعوبة",
+        code: "الرمز",
+        passage: "القطعة",
       },
     });
+  });
+
+  const draftsAnswering = (...remaining: number[]) => {
+    const request = vi.fn();
+    for (const remainingDrafts of remaining) {
+      request.mockResolvedValueOnce(Response.json({ ...batch, remainingDrafts }));
+    }
+    vi.stubGlobal("fetch", request);
+    return request;
+  };
+
+  it("repeats the call until every draft is created", async () => {
+    const request = draftsAnswering(150, 50, 0);
+    const progress: number[] = [];
+    await createImportDrafts("b1", (remaining) => progress.push(remaining));
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(progress).toEqual([150, 50, 0]);
+  });
+
+  it("stops when a call creates nothing, instead of repeating it forever", async () => {
+    const request = draftsAnswering(50, 50, 50);
+    await createImportDrafts("b1");
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets a person overrule a repeated wording, never a taken code", () => {
+    expect(mayIncludeDuplicate(["DUPLICATE_IN_BANK"])).toBe(true);
+    expect(mayIncludeDuplicate(["DUPLICATE_IN_BANK", "DUPLICATE_CODE_IN_BANK"])).toBe(false);
   });
 
   it("names every status and row problem in Arabic", () => {

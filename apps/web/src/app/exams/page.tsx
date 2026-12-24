@@ -7,7 +7,7 @@ import { Icon } from "@/components/icon";
 import { PageHeading } from "@/components/page-heading";
 import { ErrorNotice, Loading } from "@/components/status";
 import { getDashboard, listExams } from "@/lib/api";
-import { nextStepLink } from "@/lib/next-step";
+import { examEntry } from "@/lib/next-step";
 import { useRequireUser } from "@/lib/session";
 
 export default function ExamsPage() {
@@ -24,6 +24,9 @@ export default function ExamsPage() {
   });
   const progressOf = (examId: string) =>
     dashboard.data?.exams.find((entry) => entry.exam.id === examId);
+  // What each row says depends on both answers; showing the list on the first would
+  // tell a subscriber "not started yet" until the second arrives.
+  const loading = exams.isPending || (dashboard.isPending && !exams.isError);
 
   return (
     <main id="main-content" className="page stack stack--loose">
@@ -37,8 +40,13 @@ export default function ExamsPage() {
         }
       />
 
-      {exams.isPending ? <Loading /> : null}
-      {exams.isError ? <ErrorNotice error={exams.error} /> : null}
+      {loading ? <Loading /> : null}
+      {exams.isError ? (
+        <ErrorNotice error={exams.error} onRetry={() => void exams.refetch()} />
+      ) : null}
+      {dashboard.isError && exams.data ? (
+        <ErrorNotice error={dashboard.error} onRetry={() => void dashboard.refetch()} />
+      ) : null}
       {exams.data?.items.length === 0 ? (
         <EmptyState
           title="اختباراتك القادمة تبدأ من هنا"
@@ -46,30 +54,28 @@ export default function ExamsPage() {
         />
       ) : null}
 
-      {exams.data?.items.length ? (
+      {!loading && exams.data?.items.length ? (
         <ul className="exam-list">
           {exams.data.items.map((exam) => {
             const progress = progressOf(exam.id);
-            const next = progress
-              ? nextStepLink(progress.nextStep, exam.id)
-              : { href: `/exams/${exam.id}/diagnostic`, label: "ابدأ التشخيص المجاني" };
-            const status = !progress
-              ? "لم تبدأ بعد"
-              : progress.hasAccess
-                ? "مشترك في الباقة"
-                : "أنهيت التشخيص المصغّر";
+            const { status, link } = examEntry(
+              exam.id,
+              progress ?? (dashboard.data ? "NOT_STARTED" : "UNKNOWN"),
+            );
             return (
               <li key={exam.id} className="exam-row">
                 <div className="exam-row__body">
                   <h2>{exam.nameAr}</h2>
                   {exam.description ? <p className="muted">{exam.description}</p> : null}
-                  <p className="exam-row__status" data-paid={progress?.hasAccess || undefined}>
-                    {status}
-                  </p>
+                  {status ? (
+                    <p className="exam-row__status" data-paid={progress?.hasAccess || undefined}>
+                      {status}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="exam-row__actions">
-                  <Link href={next.href} className="btn">
-                    {next.label} <Icon name="arrow" />
+                  <Link href={link.href} className="btn">
+                    {link.label} <Icon name="arrow" />
                   </Link>
                   {progress?.hasAccess ? (
                     <Link href={`/exams/${exam.id}/profile`} className="text-link">

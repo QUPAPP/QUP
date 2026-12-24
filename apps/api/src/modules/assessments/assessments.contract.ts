@@ -5,11 +5,13 @@ import type { RichContent } from "../questions/questions.contract.js";
  * Owned here: ai → assessments, never back.
  */
 
-/** A student's latest wrong training answer on one question, with its answer key (server only). */
+/** A student's latest wrong answer on one question, with its answer key (server only). */
 export interface StudentMistake {
   questionVersionId: string;
   answeredAt: Date;
   skillName: string | null;
+  /** The reading passage the question is about; null for most questions. */
+  passage: RichContent | null;
   stem: RichContent;
   options: { key: string; content: RichContent; isCorrect: boolean }[];
   chosenKeys: string[];
@@ -19,8 +21,9 @@ export interface StudentMistake {
 
 export interface StudentMistakes {
   /**
-   * The student's latest wrong training answer on the question, or null when
-   * they never got it wrong in training. Refuses students without access.
+   * The student's latest wrong answer on the question in training or in a
+   * finished mock exam — the places that already showed them its answer key —
+   * or null when there is none. Refuses students without access.
    */
   mistakeOf(
     studentId: string,
@@ -46,11 +49,11 @@ export const STUDENT_ITEMS = Symbol("STUDENT_ITEMS");
 
 export interface TimedExams {
   /**
-   * Whether the student is sitting a timed mock exam of this exam right now
-   * (started, and its clock has not run out). The study chat stays closed
-   * meanwhile, so it cannot be asked to solve the live questions.
+   * Whether the student is sitting a timed mock exam of any exam right now
+   * (started, and its clock has not run out). Every study chat stays closed
+   * meanwhile, so none can be asked to solve the live questions.
    */
-  mockExamRunning(studentId: string, examId: string): Promise<boolean>;
+  mockExamRunning(studentId: string): Promise<boolean>;
 }
 
 export const TIMED_EXAMS = Symbol("TIMED_EXAMS");

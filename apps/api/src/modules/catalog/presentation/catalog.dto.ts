@@ -81,6 +81,25 @@ export const createSkillBody = z.strictObject({
 });
 export type CreateSkillBody = z.output<typeof createSkillBody>;
 
+const MAX_OUTLINE_DOMAINS = 50;
+const MAX_OUTLINE_SKILLS = 200;
+
+/** Domains with their skills, in display order: the shape of a prepared taxonomy file. */
+export const outlineBody = z.strictObject({
+  domains: z
+    .array(
+      createDomainBody.omit({ taxonomyVersionId: true, displayOrder: true }).extend({
+        skills: z
+          .array(createSkillBody.omit({ domainId: true, displayOrder: true }))
+          .min(1)
+          .max(MAX_OUTLINE_SKILLS),
+      }),
+    )
+    .min(1)
+    .max(MAX_OUTLINE_DOMAINS),
+});
+export type OutlineBody = z.output<typeof outlineBody>;
+
 /** `code` is not editable: questions and imports refer to nodes by it. */
 export const updateDomainBody = z
   .strictObject({

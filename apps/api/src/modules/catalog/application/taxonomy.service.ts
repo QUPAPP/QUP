@@ -22,6 +22,7 @@ import {
   type NodeType,
   type SkillChanges,
   type SubskillChanges,
+  type TaxonomyOutlineDraft,
   type TaxonomyTree,
   type TaxonomyVersion,
 } from "../domain/ports.js";
@@ -75,6 +76,15 @@ export class TaxonomyService {
   async createSubskill(subskill: NewSubskill): Promise<CreatedNode> {
     requireDraft(await this.versionOf("skill", subskill.skillId));
     return this.store.createSubskill(subskill);
+  }
+
+  /** Adds many domains with their skills to a draft version, all or nothing. */
+  async addOutline(versionId: string, outline: TaxonomyOutlineDraft): Promise<TaxonomyTree> {
+    const version = await this.store.findTaxonomyVersion(versionId);
+    if (!version) throw new TaxonomyVersionNotFound();
+    requireDraft(version);
+    await this.store.createOutline(versionId, outline);
+    return this.tree(versionId);
   }
 
   async updateDomain(domainId: string, changes: DomainChanges): Promise<void> {

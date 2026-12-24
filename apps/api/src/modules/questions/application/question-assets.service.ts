@@ -65,6 +65,11 @@ export class QuestionAssetsService {
     return { asset, object: { bytes: object.bytes, contentType: asset.contentType } };
   }
 
+  /** Images named by SHA-256 or by id → asset id. Unknown references, and audio, are absent. */
+  imageIds(references: readonly string[]): Promise<Map<string, string>> {
+    return this.assets.imageIds(references);
+  }
+
   kindsOf(assetIds: readonly string[]): Promise<Map<string, AssetKind>> {
     return this.assets.kindsOf(assetIds);
   }

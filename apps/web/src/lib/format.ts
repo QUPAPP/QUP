@@ -22,6 +22,13 @@ export function formatDateTime(value: string | Date): string {
   return dateTimeFormat.format(new Date(value));
 }
 
+const REFERENCE_LENGTH = 8;
+
+/** The short number a student reads out to support for one payment. */
+export function paymentReference(paymentId: string): string {
+  return `#${paymentId.slice(0, REFERENCE_LENGTH)}`;
+}
+
 export interface CountForms {
   one: string;
   two: string;
@@ -53,6 +60,14 @@ export const ROWS: CountForms = {
   few: "صفوف",
   many: "صفًا",
   other: "صف",
+};
+
+export const FILES: CountForms = {
+  one: "ملف واحد",
+  two: "ملفّان",
+  few: "ملفات",
+  many: "ملفًا",
+  other: "ملف",
 };
 
 export const COLUMNS: CountForms = {

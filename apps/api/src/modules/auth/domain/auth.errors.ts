@@ -59,6 +59,21 @@ export class CurrentPasswordIncorrect extends DomainError {
   }
 }
 
+/**
+ * An operator asked to make an existing account an administrator, but anyone
+ * could have registered it: signing up does not prove who owns the address.
+ */
+export class ExistingAccountUnverified extends DomainError {
+  readonly code = "EXISTING_ACCOUNT_UNVERIFIED";
+  readonly kind = "RULE_VIOLATION";
+
+  constructor(readonly identifier: "email" | "phone") {
+    super(
+      `An account with this ${identifier} exists, but its owner never verified the ${identifier}.`,
+    );
+  }
+}
+
 /** One-time codes (otp-policy.ts). */
 export class EmailRequired extends DomainError {
   readonly code = "EMAIL_REQUIRED";

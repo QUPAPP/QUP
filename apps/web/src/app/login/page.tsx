@@ -11,8 +11,8 @@ import { ErrorNotice } from "@/components/status";
 import { TextField } from "@/components/text-field";
 import { login } from "@/lib/api";
 import { type LoginForm, loginForm } from "@/lib/auth-forms";
-import { homePath } from "@/lib/permissions";
-import { startSession } from "@/lib/session";
+import { withReturnPath } from "@/lib/return-path";
+import { pathAfterSignIn, startSession, useReturnPath, useSkipSignIn } from "@/lib/session";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -25,9 +25,11 @@ export default function LoginPage() {
   const signIn = useMutation({
     mutationFn: login,
     onSuccess: async () => {
-      router.replace(homePath(await startSession(queryClient)));
+      router.replace(pathAfterSignIn(await startSession(queryClient)));
     },
   });
+  useSkipSignIn({ paused: signIn.isPending || signIn.isSuccess });
+  const returnPath = useReturnPath();
 
   return (
     <AuthLayout>
@@ -64,7 +66,8 @@ export default function LoginPage() {
           {signIn.isPending ? "جارٍ الدخول…" : "دخول"}
         </button>
         <p className="auth-form-foot">
-          ليس لديك حساب؟ <Link href="/register">أنشئ حسابًا مجانيًا</Link>
+          ليس لديك حساب؟{" "}
+          <Link href={withReturnPath("/register", returnPath)}>أنشئ حسابًا مجانيًا</Link>
         </p>
         <p className="auth-security">
           <Icon name="lock" />

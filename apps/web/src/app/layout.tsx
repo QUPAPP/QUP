@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/app-shell";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { siteUrl } from "@/lib/site";
+import { nestedTitle, siteUrl } from "@/lib/site";
 
 import { Providers } from "./providers";
 
@@ -26,23 +26,17 @@ const SITE_TITLE = "QUP — خطوتك تبدأ بفهم مستواك";
 const SITE_DESCRIPTION =
   "ابدأ بتشخيص مصغّر مجاني، وتعرّف على نقاط قوتك وما يحتاج إلى تركيز. جلساتك ونتائجك في مكان واحد.";
 /** The image a shared link shows (WhatsApp, X, search results). */
-const SHARE_IMAGE = { url: "/brand/qup-mountain-journey-1200.webp", width: 1200, alt: "QUP" };
+const SHARE_IMAGE = { url: "/brand/qup-share.png", width: 1200, height: 630, alt: "QUP" };
 
 /** Per request, like the pages: the absolute address comes from the running container (lib/site.ts). */
 export function generateMetadata(): Metadata {
   return {
     metadataBase: siteUrl(),
-    title: { default: SITE_TITLE, template: "%s — QUP" },
+    title: nestedTitle(SITE_TITLE),
     description: SITE_DESCRIPTION,
-    openGraph: {
-      type: "website",
-      locale: "ar_SA",
-      siteName: "QUP",
-      title: SITE_TITLE,
-      description: SITE_DESCRIPTION,
-      images: [SHARE_IMAGE],
-    },
-    twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
+    // No title or description here: a shared link then shows those of the page it opens.
+    openGraph: { type: "website", locale: "ar_SA", siteName: "QUP", images: [SHARE_IMAGE] },
+    twitter: { card: "summary_large_image" },
   };
 }
 

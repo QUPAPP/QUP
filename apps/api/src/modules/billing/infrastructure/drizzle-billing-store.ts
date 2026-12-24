@@ -13,7 +13,7 @@ import {
   PlanCodeTaken,
   ProviderPaymentAlreadyUsed,
 } from "../domain/billing.errors.js";
-import { nextEntitlementPeriod } from "../domain/entitlement-period.js";
+import { nextEntitlementPeriod, periodsPulledForward } from "../domain/entitlement-period.js";
 import type { PlanStatus } from "../domain/plan-lifecycle.js";
 import { contentChanges, type PlanContent, type PurchasedTerms } from "../domain/plan-rules.js";
 import type {
@@ -61,6 +61,11 @@ const planColumns = {
   createdAt: plans.createdAt,
   updatedAt: plans.updatedAt,
 };
+
+/** The provider's own id for the payment that settled ours; null until one did. */
+const settledProviderPaymentId = sql<
+  string | null
+>`${payments.providerPayloadRedacted} ->> 'providerPaymentId'`;
 
 const paymentColumns = {
   id: payments.id,
@@ -333,10 +338,15 @@ export class DrizzleBillingStore implements BillingStore {
 
   revokeEntitlement(entitlementId: string, actor: ActorContext): Promise<Entitlement | null> {
     return this.db.transaction(async (tx) => {
+      const ofEntitlement = eq(entitlements.id, entitlementId);
+      const [target] = await tx.select(entitlementColumns).from(entitlements).where(ofEntitlement);
+      if (!target) return null;
+      // Before the row, as a grant or refund for the same student and exam would.
+      await lockAccess(tx, target.studentId, target.examId);
       const [current] = await tx
         .select(entitlementColumns)
         .from(entitlements)
-        .where(eq(entitlements.id, entitlementId))
+        .where(ofEntitlement)
         .for("update");
       if (!current) return null;
       if (current.status === "REVOKED") return current;
@@ -344,7 +354,7 @@ export class DrizzleBillingStore implements BillingStore {
       const [revoked] = await tx
         .update(entitlements)
         .set({ status: "REVOKED" })
-        .where(eq(entitlements.id, entitlementId))
+        .where(ofEntitlement)
         .returning(entitlementColumns);
       if (!revoked) throw new Error("Entitlement update returned no row.");
       await writeAudit(tx, actor, {
@@ -353,6 +363,7 @@ export class DrizzleBillingStore implements BillingStore {
         resourceId: revoked.id,
         metadata: { studentId: revoked.studentId, examId: revoked.examId, reason: "ADMIN" },
       });
+      await pullQueuedForward(tx, actor, revoked.studentId, revoked.examId);
       return revoked;
     });
   }
@@ -446,9 +457,7 @@ export class DrizzleBillingStore implements BillingStore {
           phone: users.phone,
           displayName: users.displayName,
         },
-        providerPaymentId: sql<
-          string | null
-        >`${payments.providerPayloadRedacted} ->> 'providerPaymentId'`,
+        providerPaymentId: settledProviderPaymentId,
       })
       .from(payments)
       .innerJoin(plans, eq(plans.id, payments.planId))
@@ -617,18 +626,29 @@ export class DrizzleBillingStore implements BillingStore {
       const payment = await lockPayment(tx, paymentId);
       if (payment.status === "REFUNDED") return "ALREADY_REFUNDED";
       if (payment.status !== "SUCCEEDED") return "NEVER_PAID";
+      const settledBy = payment.settledProviderPaymentId;
+      if (settledBy !== null && settledBy !== confirmation.providerPaymentId) {
+        return "SETTLED_BY_ANOTHER";
+      }
+
+      const ofPayment = and(
+        eq(entitlements.source, "PAYMENT"),
+        eq(entitlements.sourceReference, payment.id),
+        ne(entitlements.status, "REVOKED"),
+      );
+      const bought = await tx
+        .select({ examId: entitlements.examId })
+        .from(entitlements)
+        .where(ofPayment)
+        // The order settling grants them in: concurrent transactions lock exams in one order.
+        .orderBy(asc(entitlements.examId));
+      for (const { examId } of bought) await lockAccess(tx, payment.studentId, examId);
 
       await tx.update(payments).set({ status: "REFUNDED" }).where(eq(payments.id, payment.id));
       const revoked = await tx
         .update(entitlements)
         .set({ status: "REVOKED" })
-        .where(
-          and(
-            eq(entitlements.source, "PAYMENT"),
-            eq(entitlements.sourceReference, payment.id),
-            ne(entitlements.status, "REVOKED"),
-          ),
-        )
+        .where(ofPayment)
         .returning({ id: entitlements.id });
 
       await writeAudit(tx, actor, {
@@ -642,6 +662,9 @@ export class DrizzleBillingStore implements BillingStore {
           revokedEntitlementIds: revoked.map((e) => e.id).join(","),
         },
       });
+      for (const { examId } of bought) {
+        await pullQueuedForward(tx, actor, payment.studentId, examId);
+      }
       await writeOutbox(tx, {
         type: OutboxEventType.EmailRequested,
         aggregateType: "payment",
@@ -685,7 +708,7 @@ async function databaseTime(executor: DbExecutor): Promise<Date> {
 
 async function lockPayment(tx: DbTransaction, paymentId: string) {
   const [payment] = await tx
-    .select(paymentColumns)
+    .select({ ...paymentColumns, settledProviderPaymentId })
     .from(payments)
     .where(eq(payments.id, paymentId))
     .for("update");
@@ -711,9 +734,49 @@ function entitlementsOf(
 }
 
 /**
- * Inserts an entitlement and its audit entry. Grants for one student and exam
- * are serialized by an advisory lock, so two grants landing together queue
- * one after the other instead of both starting "now" and overlapping.
+ * Serializes changes to one student's access to one exam until the transaction
+ * ends: periods are computed from each other, so two changes landing together
+ * must be applied one after the other.
+ */
+async function lockAccess(tx: DbTransaction, studentId: string, examId: string): Promise<void> {
+  const lockKey = `entitlement:${studentId}:${examId}`;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
+}
+
+/**
+ * After access was taken back: periods queued behind it start as soon as they
+ * now can, each move audited. The caller holds the lock on this access.
+ */
+async function pullQueuedForward(
+  tx: DbTransaction,
+  actor: ActorContext,
+  studentId: string,
+  examId: string,
+): Promise<void> {
+  const existing = await entitlementsOf(tx, studentId, examId);
+  const moves = periodsPulledForward({ now: await databaseTime(tx), existing });
+  for (const { id, startsAt, endsAt } of moves) {
+    await tx.update(entitlements).set({ startsAt, endsAt }).where(eq(entitlements.id, id));
+    const previous = existing.find((e) => e.id === id);
+    await writeAudit(tx, actor, {
+      action: AuditAction.EntitlementRescheduled,
+      resourceType: "entitlement",
+      resourceId: id,
+      metadata: {
+        studentId,
+        examId,
+        previousStartsAt: previous?.startsAt.toISOString() ?? null,
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt?.toISOString() ?? null,
+      },
+    });
+  }
+}
+
+/**
+ * Inserts an entitlement and its audit entry, under the lock on the student's
+ * access to the exam: two grants landing together queue one after the other
+ * instead of both starting "now" and overlapping.
  */
 async function grant(
   tx: DbTransaction,
@@ -727,8 +790,7 @@ async function grant(
     sourceReference: string | null;
   },
 ): Promise<Entitlement> {
-  const lockKey = `entitlement:${input.studentId}:${input.examId}`;
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
+  await lockAccess(tx, input.studentId, input.examId);
 
   const period = nextEntitlementPeriod({
     now: await databaseTime(tx),

@@ -6,7 +6,10 @@ The new primary logo pairs a substantial Q symbol and a custom QUP wordmark. A g
 
 - `public/brand/qup-logo-v2.png`: primary horizontal logo, 1557 × 793, transparent RGBA PNG.
 - `public/brand/qup-symbol-v2.png`: standalone symbol, 1254 × 1254, transparent RGBA PNG.
-- `src/app/icon.png`: the same standalone symbol for Next.js file-based favicon metadata.
+- `src/app/icon.png` (48 px) and `src/app/apple-icon.png` (180 px, on white): the same symbol, trimmed and
+  scaled down for browser tabs and phone home screens. Remake them from `qup-symbol-v2.png` if it changes.
+- `public/brand/qup-share.png`: 1200 × 630, the light logo on navy `#081f3d`. The picture WhatsApp and X show
+  for a shared link; PNG because some of them do not show WebP.
 - `src/components/brand.tsx`: shared logo for public header/footer and student navigation. Next Image optimizes the large source for its 136px/112px display widths; the existing accessible link name and Arabic tagline remain text.
 
 Use the primary navy artwork on white or light surfaces. Keep its aspect ratio and clear space. These are raster assets, not vector masters. Keep the PNGs' native alpha; do not bake in a white or black background. There is no change to the unresolved QUP/معين naming decision.

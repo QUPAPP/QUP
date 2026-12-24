@@ -396,6 +396,93 @@ describe("listing", () => {
   });
 });
 
+describe("finding questions in a large bank", () => {
+  it("filters by skill, directly or through a subskill, and by code or wording", async () => {
+    const mark = randomUUID().slice(0, 8);
+    const bySkill = await createQuestion(
+      completeContent({ stem: text(`سؤال ${mark} نسبته 100%`) }),
+    );
+    const bySubskill = await createQuestion(
+      completeContent({
+        stem: text(`سؤال ${mark} آخر`),
+        mappings: [{ subskillId: taxonomy.subskillId, role: "PRIMARY" }],
+      }),
+    );
+    const other = await createQuestion(
+      completeContent({
+        stem: text(`سؤال ${mark} في تصنيف ثان`),
+        taxonomyVersionId: draftTaxonomy.versionId,
+        mappings: [{ skillId: draftTaxonomy.skillId, role: "PRIMARY" }],
+      }),
+    );
+    const find = async (filter: Record<string, string>) => {
+      const query = new URLSearchParams({ limit: "100", ...filter });
+      const { items } = (await call(manager, "GET", `/admin/questions?${query}`)).json<{
+        items: { id: string; stableCode: string }[];
+      }>();
+      return items;
+    };
+    const ids = async (filter: Record<string, string>) =>
+      (await find(filter)).map((item) => item.id).sort();
+
+    expect(await ids({ search: mark })).toEqual(
+      [bySkill.questionId, bySubskill.questionId, other.questionId].sort(),
+    );
+    expect(await ids({ search: mark, skillId: taxonomy.skillId })).toEqual(
+      [bySkill.questionId, bySubskill.questionId].sort(),
+    );
+    // "%" is what the author typed, not a wildcard.
+    expect(await ids({ search: `${mark} نسبته 100%` })).toEqual([bySkill.questionId]);
+    expect(await ids({ search: "%" })).not.toContain(bySubskill.questionId);
+
+    const inOrder = await find({ search: mark, order: "CODE" });
+    const codes = inOrder.map((item) => item.stableCode);
+    expect(codes).toEqual([...codes].sort());
+    expect(await ids({ search: codes[0]?.toLowerCase() ?? "" })).toEqual([inOrder[0]?.id]);
+  });
+});
+
+describe("moving many versions at once", () => {
+  const bulk = (token: string, action: string, versionIds: string[]) =>
+    call(token, "POST", `/admin/question-versions/bulk/${action}`, { versionIds });
+
+  it("submits and publishes each version on its own merits", async () => {
+    const [ready, alsoReady] = [await createQuestion(), await createQuestion()];
+    const unfinished = await createQuestion(completeContent({ options: [] }));
+    const submitted = await bulk(manager, "submit-review", [ready.id, unfinished.id, alsoReady.id]);
+    expect(submitted.statusCode).toBe(200);
+    expect(submitted.json()).toEqual({
+      results: [
+        { versionId: ready.id, error: null },
+        { versionId: unfinished.id, error: "QUESTION_CONTENT_INVALID" },
+        { versionId: alsoReady.id, error: null },
+      ],
+    });
+
+    // Only one of them was approved by a person: only that one can be published.
+    await call(manager, "POST", `/admin/question-versions/${ready.id}/reviews`, {
+      decision: "APPROVED",
+    });
+    expect((await bulk(manager, "publish", [ready.id])).statusCode).toBe(403);
+    expect((await bulk(admin, "publish", [ready.id, alsoReady.id])).json()).toEqual({
+      results: [
+        { versionId: ready.id, error: null },
+        { versionId: alsoReady.id, error: "INVALID_QUESTION_TRANSITION" },
+      ],
+    });
+    const audits = await e2eSql`
+      SELECT 1 FROM audit_logs WHERE action = 'question.publish' AND resource_id = ${ready.id}`;
+    expect(audits).toHaveLength(1);
+  });
+
+  it("is closed to students, and offers no bulk approval", async () => {
+    const { id } = await createQuestion();
+    expect((await bulk(student, "submit-review", [id])).statusCode).toBe(403);
+    expect((await bulk(admin, "reviews", [id])).statusCode).toBe(400);
+    expect((await bulk(admin, "publish", [])).statusCode).toBe(400);
+  });
+});
+
 describe("images and audio in questions", () => {
   /** A 1×1 PNG: the smallest real image. */
   const PNG_BYTES = Buffer.concat([

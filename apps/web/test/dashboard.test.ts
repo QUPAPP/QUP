@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { getDashboard, type NextStep } from "../src/lib/api";
+import { type ExamProgress, getDashboard, type NextStep } from "../src/lib/api";
 import {
+  examEntry,
   improvementText,
   nextStepAction,
   nextStepLink,
@@ -9,6 +10,39 @@ import {
 } from "../src/lib/next-step";
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("an exam's row in the exam list", () => {
+  const progress = (nextStep: NextStep, hasAccess = false): ExamProgress => ({
+    exam: { id: "e1", nameAr: "القدرات" },
+    hasAccess,
+    nextStep,
+    standing: null,
+  });
+
+  it("does not call an open diagnostic finished", () => {
+    const row = examEntry(
+      "e1",
+      progress({ type: "RESUME_SESSION", sessionId: "s1", sessionType: "MINI_DIAGNOSTIC" }),
+    );
+    expect(row.status).toBe("لديك جلسة لم تكتمل");
+    expect(row.link.href).toBe("/assessments/s1");
+  });
+
+  it.each<[string, ExamProgress | "NOT_STARTED", string]>([
+    ["nothing started", "NOT_STARTED", "لم تبدأ بعد"],
+    ["the diagnostic still to do", progress({ type: "START_MINI_DIAGNOSTIC" }), "لم تبدأ بعد"],
+    ["the diagnostic finished", progress({ type: "SUBSCRIBE" }), "أنهيت التشخيص المصغّر"],
+    ["a subscriber", progress({ type: "TRAIN", skillName: null }, true), "مشترك في الباقة"],
+  ])("says where the student stands with %s", (_name, state, status) => {
+    expect(examEntry("e1", state).status).toBe(status);
+  });
+
+  it("claims nothing while the student's progress is unknown", () => {
+    const row = examEntry("e1", "UNKNOWN");
+    expect(row.status).toBeNull();
+    expect(row.link.href).toBe("/exams/e1/diagnostic");
+  });
+});
 
 describe("student dashboard", () => {
   it("reads the caller's own dashboard", async () => {

@@ -43,11 +43,29 @@ const BY_CODE: Record<string, string> = {
   ASSESSMENT_NOT_FOUND: "لم نجد هذا التشخيص.",
   ASSESSMENT_NOT_COMPLETED: "النتيجة تظهر بعد إكمال التشخيص.",
   ASSESSMENT_ITEM_ALREADY_ANSWERED: "تمت الإجابة عن هذا السؤال من قبل.",
+  ASSESSMENT_ITEM_NOT_FOUND: "هذا السؤال ليس ضمن جلستك.",
+  ASSESSMENT_NOT_ACTIVE: "هذه الجلسة لم تعد مفتوحة للإجابة.",
+  ASSESSMENT_INCOMPLETE: "أجب عن كل الأسئلة أو تخطّها قبل إنهاء الجلسة.",
+  INVALID_ANSWER: "لم تُقبل هذه الإجابة. اختر من الخيارات المعروضة ثم أكّد مرة أخرى.",
+  IDEMPOTENCY_KEY_REUSED: "تعارض هذا الطلب مع طلب سابق. أعد تحميل الصفحة وحاول مرة أخرى.",
+  MINI_DIAGNOSTIC_ALREADY_COMPLETED: "أكملت التشخيص المصغّر لهذا الاختبار من قبل.",
+  FULL_DIAGNOSTIC_ALREADY_COMPLETED: "أكملت التشخيص الكامل لهذا الاختبار من قبل.",
+  FULL_REASSESSMENT_REQUIRES_ACCESS: "إعادة التشخيص الشامل ضمن باقة هذا الاختبار.",
+  FULL_REASSESSMENT_NOT_ELIGIBLE:
+    "إعادة التشخيص الشامل غير متاحة لك بعد. تابع التدريب ثم عد إليها.",
+  REASSESSMENT_IN_PROGRESS: "لديك إعادة قياس مفتوحة لمهارة أخرى. أكملها أولًا.",
+  SKILL_PROFILE_REQUIRES_ACCESS: "ملف المهارات الكامل ضمن باقة هذا الاختبار.",
   PLAN_NOT_AVAILABLE: "هذه الباقة غير متاحة حاليًا.",
   ALREADY_ENTITLED: "أنت مشترك بالفعل في كل ما تشمله هذه الباقة.",
+  CHECKOUT_SUPERSEDED: "بدأت عملية دفع أخرى لهذه الباقة. أكملها، أو حاول مرة أخرى.",
+  PAYMENT_NOT_FOUND: "لم نجد عملية الدفع هذه في حسابك.",
+  PAYMENT_SETTLED_BY_ANOTHER_PROVIDER_PAYMENT:
+    "الاسترجاع الذي أدخلته يخص عملية Stream غير التي سُدّدت بها هذه الدفعة، فلم يتغيّر شيء.",
   PAYMENTS_NOT_CONFIGURED: "الدفع الإلكتروني غير متاح حاليًا. حاول لاحقًا.",
   PAYMENT_PROVIDER_UNAVAILABLE: "تعذّر الاتصال بخدمة الدفع. لم يُخصم منك شيء؛ حاول مرة أخرى.",
   SERVICE_UNAVAILABLE: "الخدمة غير متاحة مؤقتًا. حاول بعد قليل.",
+  CAPTCHA_FAILED: "لم يكتمل التحقق من أنك لست روبوتًا. أكمله ثم حاول مرة أخرى.",
+  CAPTCHA_UNAVAILABLE: "خدمة التحقق من أنك لست روبوتًا غير متاحة الآن. حاول بعد قليل.",
   // One-time codes (email verification, password reset).
   INVALID_OR_EXPIRED_CODE: "الرمز غير صحيح أو انتهت صلاحيته. اطلب رمزًا جديدًا وجرّب مرة أخرى.",
   CODE_REQUESTED_TOO_OFTEN: "أُرسل إليك رمز قبل قليل. انتظر قليلًا ثم اطلب رمزًا جديدًا.",
@@ -71,7 +89,8 @@ const BY_CODE: Record<string, string> = {
   AI_NODE_NOT_FOUND: "هذه المهارة ليست ضمن نسخة التصنيف المختارة.",
   QUESTION_REPORT_CLOSED: "أُغلق هذا البلاغ من قبل.",
   QUESTION_REPORT_NOT_FOUND: "لم نجد هذا البلاغ.",
-  MISTAKE_NOT_FOUND: "الشرح المخصص متاح للأسئلة التي أخطأت فيها أثناء التدريب.",
+  MISTAKE_NOT_FOUND:
+    "الشرح المخصص متاح للأسئلة التي أخطأت فيها في التدريب أو في اختبار محاكٍ أنهيته.",
   FORBIDDEN: "ليس لديك صلاحية لهذا الإجراء.",
   CROSS_SITE_REQUEST: "رُفض الطلب لأنه لم يصدر من صفحات QUP. أعد تحميل الصفحة وحاول مرة أخرى.",
   PLAN_NOT_FOUND: "لم نجد هذه الباقة.",
@@ -85,6 +104,14 @@ const BY_CODE: Record<string, string> = {
   PLAN_NOT_SELLABLE: "لا يمكن عرض هذه الباقة للبيع بهذا السعر أو بهذه العملة.",
   STUDENT_NOT_FOUND: "لم نجد حسابًا بهذا البريد أو الرقم. تأكد من كتابته كما سجّل به الطالب.",
   ENTITLEMENT_NOT_FOUND: "لم نجد هذا الاشتراك.",
+  // Requests the API or the proxy turns away before reading them.
+  MALFORMED_REQUEST: "تعذّر فهم الطلب. أعد تحميل الصفحة وحاول مرة أخرى.",
+  NOT_FOUND: "لم نجد ما تبحث عنه.",
+  CONFLICT: "تغيّرت البيانات قبل لحظات. حدّث الصفحة وحاول مرة أخرى.",
+  RULE_VIOLATION: "لا يمكن تنفيذ هذا الإجراء الآن.",
+  METHOD_NOT_ALLOWED: "لا يمكن تنفيذ هذا الإجراء من هنا. أعد تحميل الصفحة وحاول مرة أخرى.",
+  PAYLOAD_TOO_LARGE: "حجم ما أرسلته أكبر من المسموح.",
+  UNSUPPORTED_MEDIA_TYPE: "نوع الملف أو البيانات غير مدعوم.",
   // Admin: exams and taxonomy.
   EXAM_NOT_FOUND: "لم نجد هذا الاختبار.",
   EXAM_IDENTIFIER_TAKEN: "رمز الاختبار أو رابطه مستخدم من قبل. اختر غيره.",
@@ -103,6 +130,9 @@ const BY_CODE: Record<string, string> = {
   // Admin: question bank.
   QUESTION_NOT_FOUND: "لم نجد هذا السؤال.",
   QUESTION_VERSION_NOT_FOUND: "لم نجد هذه النسخة من السؤال.",
+  PASSAGE_NOT_FOUND: "لم نجد هذه القطعة.",
+  AI_NO_SKILLS: "لا توجد في تصنيف هذا السؤال مهارات نشطة لاقتراحها.",
+  AI_REQUIRES_DRAFT: "مساعدة الذكاء الاصطناعي متاحة للمسودات فقط.",
   QUESTION_CODE_TAKEN: "رمز السؤال مستخدم من قبل. اختر رمزًا آخر.",
   INVALID_QUESTION_TRANSITION:
     "لا يمكن تنفيذ هذا الإجراء على النسخة في حالتها الحالية. حدّثنا الصفحة لتعرض حالتها.",
@@ -119,6 +149,7 @@ const BY_CODE: Record<string, string> = {
   BLUEPRINT_NOT_EDITABLE:
     "هذا النموذج لم يعد مسودة، فلا يمكن تعديله أو تفعيله. أنشئ نموذجًا جديدًا بالتغيير المطلوب.",
   BLUEPRINT_DOMAIN_UNKNOWN: "أحد المجالات لم يعد في نسخة التصنيف المرتبطة بالنموذج. حدّث الصفحة.",
+  BLUEPRINT_NOT_TIMED: "المدة الزمنية للاختبار المحاكي وحده.",
   BLUEPRINT_WEIGHTS_EMPTY: "يلزم وزن أكبر من صفر لمجال واحد على الأقل.",
   BLUEPRINT_TAXONOMY_NOT_PUBLISHED:
     "نُشرت نسخة تصنيف أحدث بعد كتابة هذا النموذج. أنشئ نموذجًا جديدًا مرتبطًا بالنسخة المنشورة.",
@@ -143,10 +174,12 @@ const BY_CODE: Record<string, string> = {
 };
 
 const FALLBACK = "حدث خطأ غير متوقع. حاول مرة أخرى.";
+const NO_CONNECTION = "تعذّر الاتصال. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.";
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return BY_CODE[error.code] ?? FALLBACK;
-  return FALLBACK;
+  // fetch rejects with a TypeError when no answer came back at all.
+  return error instanceof TypeError ? NO_CONNECTION : FALLBACK;
 }
 
 const MINOR_UNITS_PER_RIYAL = 100;

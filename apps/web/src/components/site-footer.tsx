@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LEGAL_DOCUMENTS, LEGAL_SLUGS } from "@/lib/legal";
+import { LEGAL_SLUGS, LEGAL_TITLES } from "@/lib/legal-facts";
 import { isAdminPath, isWorkspacePath } from "@/lib/navigation";
 import { Brand } from "./brand";
 
@@ -32,7 +32,7 @@ export function SiteFooter() {
         <nav className="footer-legal" aria-label="الوثائق القانونية">
           {LEGAL_SLUGS.map((slug) => (
             <Link key={slug} href={`/${slug}`}>
-              {LEGAL_DOCUMENTS[slug].title}
+              {LEGAL_TITLES[slug]}
             </Link>
           ))}
         </nav>

@@ -13,8 +13,9 @@ import { ErrorNotice } from "@/components/status";
 import { TextField } from "@/components/text-field";
 import { register as registerAccount } from "@/lib/api";
 import { type RegisterForm, type RegisterFormInput, registerForm } from "@/lib/auth-forms";
-import { LEGAL_UPDATED_AT } from "@/lib/legal";
-import { startSession } from "@/lib/session";
+import { LEGAL_UPDATED_AT } from "@/lib/legal-facts";
+import { loginPath } from "@/lib/return-path";
+import { startSession, useReturnPath, useSkipSignIn } from "@/lib/session";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -28,6 +29,7 @@ export default function RegisterPage() {
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   // A token is good for one check: after a refused sign-up the widget is drawn again.
   const [attempt, setAttempt] = useState(0);
+  const returnPath = useReturnPath();
 
   const signUp = useMutation({
     mutationFn: (values: RegisterForm) =>
@@ -41,13 +43,14 @@ export default function RegisterPage() {
       }),
     onSuccess: async () => {
       await startSession(queryClient);
-      router.replace("/exams");
+      router.replace(returnPath ?? "/exams");
     },
     onError: () => {
       setCaptchaToken(null);
       setAttempt((n) => n + 1);
     },
   });
+  useSkipSignIn({ paused: signUp.isPending || signUp.isSuccess });
   const waitingForCheck = siteKey !== null && captchaToken === null;
 
   return (
@@ -134,7 +137,7 @@ export default function RegisterPage() {
           {signUp.isPending ? "جارٍ إنشاء الحساب…" : "إنشاء الحساب"}
         </button>
         <p className="auth-form-foot">
-          لديك حساب؟ <Link href="/login">سجّل الدخول</Link>
+          لديك حساب؟ <Link href={loginPath(returnPath)}>سجّل الدخول</Link>
         </p>
         <p className="auth-security">
           <Icon name="check" />

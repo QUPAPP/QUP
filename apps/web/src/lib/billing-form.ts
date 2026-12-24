@@ -128,13 +128,7 @@ export function toDurationDays(value: string): number | null {
   return value === "" ? null : Number(value);
 }
 
-export function durationText(days: number | null): string {
-  if (days === null) return "بلا نهاية";
-  if (days === 1) return "يوم واحد";
-  if (days === 2) return "يومان";
-  if (days <= 10) return `${days} أيام`;
-  return `${days} يومًا`;
-}
+export { durationText } from "./duration-text";
 
 /**
  * Starting wording for a new plan's features. Only what every plan gives in

@@ -18,7 +18,7 @@ import {
   streamWebhook,
 } from "../support/fake-stream.js";
 import { TERMS_VERSION } from "../support/terms.js";
-import { buildTestApp, testConfig } from "../support/test-app.js";
+import { buildTestApp, type LogCapture, testConfig } from "../support/test-app.js";
 
 /**
  * Billing end to end (WORKFLOWS.md §10): plan → checkout → signed webhook →
@@ -32,6 +32,7 @@ const PRICE = 19_900;
 const DAY_MS = 86_400_000;
 
 let app: NestFastifyApplication;
+let logs: LogCapture;
 let stream: FakeStream;
 let admin: string;
 let studentA: string;
@@ -182,7 +183,7 @@ beforeAll(async () => {
   await purgeE2eCatalog();
   await deleteE2eUsers();
   stream = await startFakeStream();
-  ({ app } = await buildTestApp({
+  ({ app, logs } = await buildTestApp({
     config: testConfig({
       DATABASE_URL: E2E_DATABASE_URL,
       AUTH_RATE_LIMIT_PER_MINUTE: "10000",
@@ -816,6 +817,67 @@ describe("payment webhook", () => {
     expect([unknownLink.statusCode, notAPayment.statusCode]).toEqual([200, 200]);
   });
 
+  it("settles by our own payment id when the event does not name its checkout", async () => {
+    const open = await openCheckout(studentA);
+    const providerPaymentId = randomUUID();
+    stream.setPayment(providerPaymentId, { amount_in_smallest_unit: PRICE });
+
+    const response = await deliver({
+      eventType: "PAYMENT_SUCCEEDED",
+      paymentId: providerPaymentId,
+      linkId: null,
+      metadata: { qup_payment_id: open.payment.id },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(await paymentStatus(studentA, open.payment.id)).toBe("SUCCEEDED");
+    expect((await access(studentA, open.examId)).hasAccess).toBe(true);
+  });
+
+  it("still checks the amount of a payment found by our own id", async () => {
+    const open = await openCheckout(studentA);
+    const providerPaymentId = randomUUID();
+    stream.setPayment(providerPaymentId, { amount_in_smallest_unit: 100 });
+
+    await deliver({
+      eventType: "PAYMENT_SUCCEEDED",
+      paymentId: providerPaymentId,
+      linkId: null,
+      metadata: { qup_payment_id: open.payment.id },
+    });
+
+    expect(await paymentStatus(studentA, open.payment.id)).toBe("PENDING");
+    expect(await entitlementCount(open.examId)).toBe(0);
+  });
+
+  it("warns when an event names a payment of ours that it cannot be matched to", async () => {
+    const open = await openCheckout(studentA);
+    const unmatched = [
+      // Our payment, but through a checkout we never opened.
+      { linkId: randomUUID(), named: open.payment.id },
+      // No checkout, and an id that is not one of ours — or not an id at all.
+      { linkId: null, named: randomUUID() },
+      { linkId: null, named: "order-77" },
+    ];
+    for (const { linkId, named } of unmatched) {
+      const providerPaymentId = randomUUID();
+      stream.setPayment(providerPaymentId, { amount_in_smallest_unit: PRICE });
+      const response = await deliver({
+        eventType: "PAYMENT_SUCCEEDED",
+        paymentId: providerPaymentId,
+        linkId,
+        metadata: { qup_payment_id: named },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const warning = logs.text
+        .split("\n")
+        .find((line) => line.includes(providerPaymentId) && line.includes('"level":40'));
+      expect(warning, `a warning for ${named}`).toContain(named);
+    }
+    expect(await paymentStatus(studentA, open.payment.id)).toBe("PENDING");
+  });
+
   it("asks Stream to retry when the payment cannot be confirmed right now", async () => {
     const open = await openCheckout(studentA);
     const providerPaymentId = randomUUID();
@@ -865,6 +927,23 @@ describe("payment webhook", () => {
     expect((await access(studentA, open.examId)).hasAccess).toBe(false);
   });
 
+  it("keeps access when what Stream refunds is a second payment on the same checkout", async () => {
+    const open = await openCheckout(studentA);
+    await pay(open);
+    const paidTwice = randomUUID();
+    stream.setPayment(paidTwice, { current_status: "REFUNDED", amount_in_smallest_unit: PRICE });
+
+    const response = await deliver({
+      eventType: "PAYMENT_REFUNDED",
+      paymentId: paidTwice,
+      linkId: open.linkId,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(await paymentStatus(studentA, open.payment.id)).toBe("SUCCEEDED");
+    expect((await access(studentA, open.examId)).hasAccess).toBe(true);
+  });
+
   it("keeps access on a partial refund", async () => {
     const open = await openCheckout(studentA);
     const { providerPaymentId } = await pay(open);
@@ -900,6 +979,135 @@ describe("payment webhook", () => {
       "paypal",
     );
     expect(response.statusCode).toBe(404);
+  });
+});
+
+describe("a paid period queued behind access that is taken back", () => {
+  const entitlementsFor = (studentId: string, examId: string) =>
+    e2eSql<{ id: string; status: string; starts_at: Date; ends_at: Date | null; source: string }[]>`
+      SELECT id, status, starts_at, ends_at, source FROM entitlements
+      WHERE student_id = ${studentId} AND exam_id = ${examId} ORDER BY created_at`;
+
+  const days = (from: Date, to: Date | null) =>
+    to === null ? null : (to.getTime() - from.getTime()) / DAY_MS;
+
+  /** Pays for a 90-day single-exam plan, then for a 30-day bundle that includes the exam. */
+  async function paidThenQueued(label: string) {
+    const student = await register(label);
+    const [examId = "", otherExamId = ""] = [await exam(), await exam()];
+    const buy = async (planId: string) => {
+      const response = await checkout(student.token, planId);
+      expect(response.statusCode).toBe(201);
+      const link = stream.links.at(-1);
+      if (!link) throw new Error("no payment link was created");
+      const open = { payment: response.json<PaymentBody>(), linkId: link.id };
+      return { ...open, ...(await pay(open)) };
+    };
+    const first = await buy(await activePlan([examId]));
+    const second = await buy(await activePlan([examId, otherExamId], { durationDays: 30 }));
+    return { student, examId, otherExamId, first, second };
+  }
+
+  const refund = async (paid: { providerPaymentId: string; linkId: string }) => {
+    stream.setPayment(paid.providerPaymentId, {
+      current_status: "REFUNDED",
+      amount_in_smallest_unit: PRICE,
+    });
+    const response = await deliver({
+      eventType: "PAYMENT_REFUNDED",
+      paymentId: paid.providerPaymentId,
+      linkId: paid.linkId,
+    });
+    expect(response.statusCode).toBe(200);
+  };
+
+  it("starts at once when the plan in front of it is refunded, with all its days", async () => {
+    const { student, examId, otherExamId, first } = await paidThenQueued("refund-front");
+    const [, queued] = await entitlementsFor(student.id, examId);
+    expect(queued?.starts_at.getTime()).toBeGreaterThan(Date.now() + 80 * DAY_MS);
+    const [elsewhere] = await entitlementsFor(student.id, otherExamId);
+
+    await refund(first);
+
+    expect((await access(student.token, examId)).hasAccess).toBe(true);
+    const [refunded, moved] = await entitlementsFor(student.id, examId);
+    expect(refunded?.status).toBe("REVOKED");
+    expect(moved?.status).toBe("ACTIVE");
+    expect(moved && days(moved.starts_at, moved.ends_at)).toBe(30);
+    expect(Math.abs((moved?.starts_at.getTime() ?? 0) - Date.now())).toBeLessThan(DAY_MS / 24);
+    // The bundle's share in another exam was not waiting for anything.
+    expect(await entitlementsFor(student.id, otherExamId)).toEqual([elsewhere]);
+
+    const [audit] = await e2eSql<{ metadata_redacted: Record<string, string> }[]>`
+      SELECT metadata_redacted FROM audit_logs
+      WHERE resource_id = ${moved?.id ?? ""} AND action = 'entitlement.reschedule'`;
+    expect(audit?.metadata_redacted).toMatchObject({
+      studentId: student.id,
+      examId,
+      previousStartsAt: queued?.starts_at.toISOString(),
+      startsAt: moved?.starts_at.toISOString(),
+    });
+  });
+
+  it("starts at once when an admin revokes the access in front of it", async () => {
+    const student = await register("revoke-front");
+    const examId = await exam();
+    const grantDays = async (durationDays: number) => {
+      const response = await call(admin, "POST", "/admin/entitlements", {
+        payload: { studentId: student.id, examId, durationDays },
+      });
+      expect(response.statusCode).toBe(201);
+      return response.json<{ id: string }>().id;
+    };
+    const front = await grantDays(90);
+    const middle = await grantDays(30);
+    const last = await grantDays(10);
+
+    const revoked = await call(admin, "POST", `/admin/entitlements/${front}/revoke`);
+    expect(revoked.statusCode).toBe(200);
+
+    expect((await access(student.token, examId)).hasAccess).toBe(true);
+    const rows = new Map((await entitlementsFor(student.id, examId)).map((e) => [e.id, e]));
+    const [second, third] = [rows.get(middle), rows.get(last)];
+    expect(second && days(second.starts_at, second.ends_at)).toBe(30);
+    // Still one after the other.
+    expect(third?.starts_at).toEqual(second?.ends_at);
+    expect(third && days(third.starts_at, third.ends_at)).toBe(10);
+
+    // Revoking twice moves nothing further.
+    const before = await entitlementsFor(student.id, examId);
+    await call(admin, "POST", `/admin/entitlements/${front}/revoke`);
+    expect(await entitlementsFor(student.id, examId)).toEqual(before);
+  });
+
+  it("stays where it is when what is refunded was queued behind it", async () => {
+    const { student, examId, second } = await paidThenQueued("refund-back");
+    const [current] = await entitlementsFor(student.id, examId);
+
+    await refund(second);
+
+    const [still, refunded] = await entitlementsFor(student.id, examId);
+    expect(still).toEqual(current);
+    expect(refunded?.status).toBe("REVOKED");
+  });
+
+  it("does not lose a grant made while the refund is being applied", async () => {
+    const { student, examId, first } = await paidThenQueued("refund-race");
+    await Promise.all([
+      refund(first),
+      call(admin, "POST", "/admin/entitlements", {
+        payload: { studentId: student.id, examId, durationDays: 10 },
+      }),
+    ]);
+
+    const active = (await entitlementsFor(student.id, examId))
+      .filter((e) => e.status === "ACTIVE")
+      .sort((a, b) => a.starts_at.getTime() - b.starts_at.getTime());
+    expect(active).toHaveLength(2);
+    // Whichever came first, the two periods follow each other from now.
+    expect(active[1]?.starts_at).toEqual(active[0]?.ends_at);
+    const until = active[1]?.ends_at?.getTime() ?? 0;
+    expect(Math.round((until - Date.now()) / DAY_MS)).toBe(40);
   });
 });
 
@@ -1192,6 +1400,32 @@ describe("reconciling a payment by hand", () => {
     expect(notPaid.statusCode).toBe(422);
     expect(errorCode(notPaid)).toBe("PROVIDER_PAYMENT_NOT_PAID");
     expect(await paymentStatus(studentB, open.payment.id)).toBe("PENDING");
+  });
+
+  it("refuses to refund a payment by a refunded one that did not pay for it", async () => {
+    const paid = await openCheckout(studentA);
+    const { providerPaymentId } = await pay(paid);
+    // Another student's payment, refunded at Stream; its id pasted on the wrong row.
+    const someoneElses = randomUUID();
+    stream.setPayment(someoneElses, {
+      current_status: "REFUNDED",
+      amount_in_smallest_unit: PRICE,
+    });
+
+    const response = await reconcile(paid.payment.id, someoneElses);
+    expect(response.statusCode).toBe(409);
+    expect(errorCode(response)).toBe("PAYMENT_SETTLED_BY_ANOTHER_PROVIDER_PAYMENT");
+    expect(await paymentStatus(studentA, paid.payment.id)).toBe("SUCCEEDED");
+    expect((await access(studentA, paid.examId)).hasAccess).toBe(true);
+
+    // The payment that did settle it, once refunded, still refunds it.
+    stream.setPayment(providerPaymentId, {
+      current_status: "REFUNDED",
+      amount_in_smallest_unit: PRICE,
+    });
+    const right = await reconcile(paid.payment.id, providerPaymentId);
+    expect(right.json()).toMatchObject({ outcome: "REFUNDED" });
+    expect((await access(studentA, paid.examId)).hasAccess).toBe(false);
   });
 
   it("is for billing admins only, and rejects an id that is not one", async () => {

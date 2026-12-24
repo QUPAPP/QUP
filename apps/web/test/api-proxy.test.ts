@@ -1,9 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  fetchWithin,
   forwardedRequestHeaders,
   forwardedResponseHeaders,
   isCrossSiteWrite,
+  MAX_REQUEST_BODY_BYTES,
+  RequestBodyTooLarge,
+  readLimitedBody,
   upstreamPath,
   upstreamTimeoutMs,
   upstreamUrl,
@@ -188,5 +194,95 @@ describe("how long the proxy waits", () => {
     expect(upstreamTimeoutMs(["exams", "e1", "mistakes", "q1", "ai-explanation"])).toBe(120_000);
     expect(upstreamTimeoutMs(["exams", "e1", "mistakes"])).toBe(30_000);
     expect(upstreamTimeoutMs(["admin", "aims"])).toBe(30_000);
+  });
+});
+
+describe("how much one request may carry", () => {
+  /** A body that arrives in pieces, and says whether it was read to the end. */
+  function chunked(chunks: number[], headers: Record<string, string> = {}) {
+    const state = { sent: 0, cancelled: false };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          const size = chunks[state.sent];
+          if (size === undefined) return controller.close();
+          state.sent += 1;
+          controller.enqueue(new Uint8Array(size).fill(state.sent));
+        },
+        cancel() {
+          state.cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { state, request: { headers: new Headers(headers), body } };
+  }
+
+  it("passes a body within the limit on unchanged", async () => {
+    const { request } = chunked([2, 1]);
+    expect([...(await readLimitedBody(request, 3))]).toEqual([1, 1, 2]);
+    expect(await readLimitedBody({ headers: new Headers(), body: null }, 3)).toHaveLength(0);
+  });
+
+  it("refuses a declared length over the limit without reading it", async () => {
+    const { request, state } = chunked([1], { "content-length": "4" });
+    await expect(readLimitedBody(request, 3)).rejects.toBeInstanceOf(RequestBodyTooLarge);
+    expect(state.sent).toBe(0);
+  });
+
+  it.each([
+    ["declares no length", {}],
+    ["declares a false one", { "content-length": "1" }],
+  ])("stops reading at the limit when the request %s", async (_name, headers) => {
+    const { request, state } = chunked([2, 2, 2, 2], headers);
+    await expect(readLimitedBody(request, 3)).rejects.toBeInstanceOf(RequestBodyTooLarge);
+    expect(state).toEqual({ sent: 2, cancelled: true });
+  });
+
+  it("leaves room for the largest upload the API accepts", () => {
+    const audioAsBase64 = Math.ceil((8 * 1_048_576) / 3) * 4 + 65_536;
+    expect(MAX_REQUEST_BODY_BYTES).toBeGreaterThan(audioAsBase64);
+  });
+});
+
+describe("what the time limit covers", () => {
+  let server: Server | null = null;
+  afterEach(() => {
+    server?.closeAllConnections();
+    server?.close();
+    server = null;
+  });
+
+  /** A server on this machine that starts answering, and finishes, after the given delays. */
+  async function answering(headersAfterMs: number, bodyAfterMs: number): Promise<URL> {
+    server = createServer((_request, response) => {
+      setTimeout(() => {
+        response.writeHead(200);
+        response.write("a");
+        setTimeout(() => response.end("b"), bodyAfterMs);
+      }, headersAfterMs);
+    });
+    await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+    return new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+  }
+  const nobodyLeft = new AbortController().signal;
+
+  it("gives up on an API that does not start answering", async () => {
+    const target = await answering(2_000, 0);
+    await expect(fetchWithin(50, nobodyLeft, target, {})).rejects.toThrow();
+  });
+
+  it("lets a download that has started run past it", async () => {
+    const target = await answering(0, 600);
+    const response = await fetchWithin(300, nobodyLeft, target, {});
+    expect(await response.text()).toBe("ab");
+  });
+
+  it("drops the request when the visitor leaves", async () => {
+    const target = await answering(0, 2_000);
+    const visitor = new AbortController();
+    const response = await fetchWithin(1_000, visitor.signal, target, {});
+    visitor.abort();
+    await expect(response.text()).rejects.toThrow();
   });
 });

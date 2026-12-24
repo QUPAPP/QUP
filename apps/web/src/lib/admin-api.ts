@@ -110,6 +110,13 @@ export interface CreateSubskillInput extends NodeFields {
   masteryThreshold?: number;
 }
 
+/** A prepared taxonomy file: domains with their skills, in display order. */
+export interface TaxonomyOutlineInput {
+  domains: (Omit<CreateDomainInput, "taxonomyVersionId" | "displayOrder"> & {
+    skills: Omit<CreateSkillInput, "domainId" | "displayOrder">[];
+  })[];
+}
+
 export interface DomainChanges {
   name?: string;
   description?: string | null;
@@ -159,6 +166,13 @@ export const publishTaxonomyVersion = (versionId: string) =>
 
 export const createDomain = (body: CreateDomainInput) =>
   api<{ id: string }>("/admin/domains", { method: "POST", body });
+
+/** All the domains and skills are added, or none of them. */
+export const addTaxonomyOutline = (versionId: string, body: TaxonomyOutlineInput) =>
+  api<{ domains: number; skills: number }>(`/admin/taxonomy-versions/${versionId}/outline`, {
+    method: "POST",
+    body,
+  });
 
 export const createSkill = (body: CreateSkillInput) =>
   api<{ id: string }>("/admin/skills", { method: "POST", body });

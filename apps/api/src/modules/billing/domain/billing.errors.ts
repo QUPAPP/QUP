@@ -208,6 +208,16 @@ export class ProviderPaymentDoesNotMatch extends DomainError {
   }
 }
 
+/** Reconciling by hand: the refunded provider payment is not the one that paid for this payment. */
+export class SettledByAnotherProviderPayment extends DomainError {
+  readonly code = "PAYMENT_SETTLED_BY_ANOTHER_PROVIDER_PAYMENT";
+  readonly kind = "CONFLICT";
+
+  constructor() {
+    super("This payment was settled by a different provider payment.");
+  }
+}
+
 /** The provider has no paid (or refunded) payment under that id yet. */
 export class ProviderPaymentNotPaid extends DomainError {
   readonly code = "PROVIDER_PAYMENT_NOT_PAID";

@@ -5,6 +5,7 @@ import type { ActorContext } from "../../../common/actor.js";
 import { DomainError } from "../../../common/errors/domain-error.js";
 import { CATALOG_LOOKUP, type CatalogLookup } from "../../catalog/catalog.contract.js";
 import {
+  blockAsText,
   DEFAULT_ATTRIBUTION_WEIGHT,
   type DraftContent,
   QUESTION_AUTHOR,
@@ -12,7 +13,7 @@ import {
   type RichContent,
 } from "../../questions/questions.contract.js";
 import { type SuggestedMapping, suggestMapping } from "../domain/column-suggestions.js";
-import { stemFingerprint } from "../domain/fingerprint.js";
+import { questionFingerprint } from "../domain/fingerprint.js";
 import {
   ImportAlreadyImported,
   ImportItemNotFound,
@@ -22,7 +23,7 @@ import {
   ImportNotProcessed,
   ImportTaxonomyVersionNotFound,
 } from "../domain/import.errors.js";
-import { PARSER_VERSION } from "../domain/import-limits.js";
+import { DRAFTS_AT_ONCE, DRAFTS_PER_CALL, PARSER_VERSION } from "../domain/import-limits.js";
 import {
   IMPORT_FILE_STORAGE,
   IMPORT_STORE,
@@ -35,6 +36,8 @@ import {
   type ItemUpdate,
 } from "../domain/ports.js";
 import {
+  type AnswerStyle,
+  answerStyleOf,
   type ImportMapping,
   type ImportOutline,
   type NormalisedRow,
@@ -48,6 +51,10 @@ const IMPORT_SOURCE_TYPE = "IMPORT";
 const FIRST_DATA_ROW = 2;
 const REQUIRED_FIELDS = ["stem", "correctAnswer", "skill"] as const;
 const OPTIONAL_FIELDS = [
+  "code",
+  "passage",
+  "image",
+  "imageAlt",
   "subskill",
   "questionType",
   "explanation",
@@ -55,7 +62,22 @@ const OPTIONAL_FIELDS = [
   "source",
 ] as const;
 
+/** A repeated code is certain, so unlike a repeated wording a person cannot include it. */
+const DUPLICATE_CODE_ERRORS = ["DUPLICATE_CODE_IN_BANK", "DUPLICATE_CODE_IN_FILE"];
+const CODE_TAKEN = "QUESTION_CODE_TAKEN";
+
 export type ResolveAction = "SKIP" | "INCLUDE";
+
+/** What every row of a file is read against. */
+interface ReadingContext {
+  batch: ImportBatch;
+  mapping: ImportMapping;
+  taxonomyVersionId: string;
+  outline: ImportOutline;
+  answerStyle: AnswerStyle;
+  /** Uploaded images by the reference a row gives. */
+  images: ReadonlyMap<string, string>;
+}
 
 /**
  * Structured question import (QUESTION_BANK_IMPORT.md "Structured Import"):
@@ -110,8 +132,8 @@ export class ImportsService {
 
   /**
    * Validates every row against the mapping and taxonomy version, and marks
-   * duplicates of the bank and of earlier rows (layer 1: normalised exact
-   * hash). Can run again with another mapping until drafts exist; a person's
+   * duplicates of the bank and of earlier rows: the same code, or the same
+   * wording about the same passage (layer 1: normalised exact hash). Can run again with another mapping until drafts exist; a person's
    * earlier SKIP / INCLUDE choices are reset with it.
    */
   async process(batchId: string, input: { taxonomyVersionId: string; mapping: ImportMapping }) {
@@ -127,29 +149,51 @@ export class ImportsService {
     if (!outline) throw new ImportTaxonomyVersionNotFound();
     assertMappingFits(input.mapping, batch.headers);
 
-    const nodes: ImportOutline = { skills: outline.domains.flatMap((domain) => domain.skills) };
+    const { mapping } = input;
+    const cells = (column: string | undefined) =>
+      column ? items.map((item) => (item.payload.raw[column] ?? "").trim()) : [];
+    const context: ReadingContext = {
+      batch,
+      mapping,
+      taxonomyVersionId: input.taxonomyVersionId,
+      outline: { skills: outline.domains.flatMap((domain) => domain.skills) },
+      answerStyle: answerStyleOf(cells(mapping.correctAnswer)),
+      images: await this.author.imageIds(cells(mapping.image).map((cell) => cell.toLowerCase())),
+    };
     const bank = new Map<string, string>();
     for (const question of await this.author.stemTextsInExam(outline.version.examId)) {
-      bank.set(stemFingerprint(question.text), question.questionId);
+      bank.set(questionFingerprint(question), question.questionId);
     }
-    const earlier = new Set<string>();
+    const codesInBank = await this.author.questionsByCode(
+      cells(mapping.code).map((cell) => cell.toUpperCase()),
+    );
+    const seen = { codes: new Set<string>(), fingerprints: new Set<string>() };
     const updates = items.map((item): ItemUpdate & { id: string } => {
-      const outcome = this.validate(item, input.mapping, input.taxonomyVersionId, nodes, batch);
+      const outcome = this.validate(item, context);
       if (outcome.status !== "VALID") return { id: item.id, ...outcome };
+      const code = outcome.payload.row?.code ?? null;
       const fingerprint = outcome.payload.fingerprint ?? "";
-      const inBank = bank.get(fingerprint);
-      const inFile = earlier.has(fingerprint);
-      earlier.add(fingerprint);
-      if (inBank || inFile) {
-        return {
-          id: item.id,
-          ...outcome,
-          status: "DUPLICATE",
-          errors: [inBank ? "DUPLICATE_IN_BANK" : "DUPLICATE_IN_FILE"],
-          duplicateOfQuestionId: inBank ?? null,
-        };
-      }
-      return { id: item.id, ...outcome };
+      const sameCode = code === null ? undefined : codesInBank.get(code)?.questionId;
+      const sameText = bank.get(fingerprint);
+      const error = sameCode
+        ? "DUPLICATE_CODE_IN_BANK"
+        : code !== null && seen.codes.has(code)
+          ? "DUPLICATE_CODE_IN_FILE"
+          : sameText
+            ? "DUPLICATE_IN_BANK"
+            : seen.fingerprints.has(fingerprint)
+              ? "DUPLICATE_IN_FILE"
+              : null;
+      if (code !== null) seen.codes.add(code);
+      seen.fingerprints.add(fingerprint);
+      if (!error) return { id: item.id, ...outcome };
+      return {
+        id: item.id,
+        ...outcome,
+        status: "DUPLICATE",
+        errors: [error],
+        duplicateOfQuestionId: sameCode ?? sameText ?? null,
+      };
     });
 
     await this.store.saveProcessing(batchId, { ...input, items: updates });
@@ -167,7 +211,11 @@ export class ImportsService {
         payload: { ...item.payload, skippedFrom: item.status },
         errors: item.errors,
       };
-    } else if (action === "INCLUDE" && item.status === "DUPLICATE") {
+    } else if (
+      action === "INCLUDE" &&
+      item.status === "DUPLICATE" &&
+      !item.errors.some((error) => DUPLICATE_CODE_ERRORS.includes(error))
+    ) {
       update = { status: "VALID", payload: item.payload, errors: item.errors };
     } else if (action === "INCLUDE" && item.status === "SKIPPED" && item.payload.skippedFrom) {
       const { skippedFrom, ...payload } = item.payload;
@@ -181,63 +229,119 @@ export class ImportsService {
   }
 
   /**
-   * One DRAFT per VALID row, through the question bank's own validation. Each
-   * row is claimed before its draft is written, so concurrent or repeated
-   * calls never import a row twice.
+   * One DRAFT per VALID row, through the question bank's own validation, at
+   * most DRAFTS_PER_CALL of them: `remainingDrafts` says whether to call again.
+   *
+   * Each row is claimed before its draft is written, and the draft's code is
+   * fixed per row, so concurrent or repeated calls never import a row twice. A
+   * row claimed by a call that was cut off is taken up again by the next one.
    */
-  async createDrafts(batchId: string, actor: ActorContext): Promise<ImportBatch> {
+  async createDrafts(
+    batchId: string,
+    actor: ActorContext,
+  ): Promise<{ batch: ImportBatch; remainingDrafts: number }> {
     const batch = await this.found(batchId);
-    if (!batch.taxonomyVersionId || !batch.mapping) throw new ImportNotProcessed();
-    for (const item of await this.store.allItems(batchId)) {
-      if (item.status !== "VALID" || !item.payload.row) continue;
-      if (!(await this.store.claimForImport(item.id))) continue;
-      try {
-        const draft = await this.author.createDraft(
-          toDraftContent(item.payload.row, batch.taxonomyVersionId, sourceOf(item, batch)),
-          actor,
-        );
-        await this.store.recordImported(item.id, draft.versionId);
-      } catch (error) {
-        // The bank refused it (e.g. a skill archived since processing): the row says so.
-        if (!(error instanceof DomainError)) throw error;
-        await this.store.recordRejected(item.id, ["DRAFT_REJECTED", error.code]);
-      }
+    const { taxonomyVersionId } = batch;
+    if (!taxonomyVersionId || !batch.mapping) throw new ImportNotProcessed();
+
+    const open = (await this.store.allItems(batchId)).filter(needsDraft);
+    const slice = open.slice(0, DRAFTS_PER_CALL);
+    // One at a time and before any draft: questions written together may share a passage.
+    const passageIds = new Map<string, string>();
+    for (const text of new Set(slice.flatMap(({ payload }) => payload.row?.passage ?? []))) {
+      passageIds.set(text, await this.author.passageWithText(text, actor));
     }
+    const importRow = async (item: ImportItem) => {
+      const { row } = item.payload;
+      if (!row) return;
+      if (item.status === "VALID" && !(await this.store.claimForImport(item.id))) return;
+      const content = toDraftContent(row, {
+        taxonomyVersionId,
+        passageId: passageIds.get(row.passage ?? "") ?? null,
+        fallbackSource: sourceOf(item, batch),
+      });
+      await this.writeDraft(item.id, row.code ?? codeOf(item.id), content, actor);
+    };
+    for (let start = 0; start < slice.length; start += DRAFTS_AT_ONCE) {
+      await Promise.all(slice.slice(start, start + DRAFTS_AT_ONCE).map(importRow));
+    }
+
     const items = await this.store.allItems(batchId);
+    const remainingDrafts = Math.max(0, open.length - DRAFTS_PER_CALL);
+    if (remainingDrafts > 0) {
+      const unfinished = await this.store.updateBatch(batchId, { totals: totalsOf(items) });
+      return { batch: unfinished, remainingDrafts };
+    }
     const rejected = items.some((item) => item.errors.includes("DRAFT_REJECTED"));
-    const batchAfter = await this.store.updateBatch(batchId, {
+    const finished = await this.store.updateBatch(batchId, {
       status: rejected ? "PARTIALLY_FAILED" : "COMPLETED",
       totals: totalsOf(items),
       completed: true,
     });
-    this.logger.info({ batchId, totals: batchAfter.totals }, "Import drafts created");
-    return batchAfter;
+    this.logger.info({ batchId, totals: finished.totals }, "Import drafts created");
+    return { batch: finished, remainingDrafts };
   }
 
-  private validate(
-    item: ImportItem,
-    mapping: ImportMapping,
-    taxonomyVersionId: string,
-    outline: ImportOutline,
-    batch: ImportBatch,
-  ): ItemUpdate {
-    const base = { payload: { raw: item.payload.raw }, duplicateOfQuestionId: null };
-    const normalised = normaliseRow(item.payload.raw, mapping, outline);
-    if (!normalised.ok) return { ...base, status: "INVALID", errors: normalised.errors };
-    const problems = this.author.contentProblems(
-      toDraftContent(normalised.row, taxonomyVersionId, sourceOf(item, batch)),
-    );
-    if (problems.length > 0) {
-      return { ...base, status: "INVALID", errors: [...new Set(problems.map((p) => p.rule))] };
+  /** Writes a claimed row's draft, or finds the one an interrupted call already wrote. */
+  private async writeDraft(
+    itemId: string,
+    code: string,
+    content: DraftContent,
+    actor: ActorContext,
+  ): Promise<void> {
+    try {
+      const draft = await this.author.createDraft(content, actor, code);
+      await this.store.recordImported(itemId, draft.versionId);
+    } catch (error) {
+      // The bank refused it (e.g. a skill archived since processing): the row says so.
+      if (!(error instanceof DomainError)) throw error;
+      const written =
+        error.code === CODE_TAKEN
+          ? (await this.author.questionsByCode([code])).get(code)?.versionId
+          : undefined;
+      if (written && !(await this.store.importedByAnotherRow(written, itemId))) {
+        await this.store.recordImported(itemId, written);
+      } else {
+        await this.store.recordRejected(itemId, ["DRAFT_REJECTED", error.code]);
+      }
     }
+  }
+
+  private validate(item: ImportItem, context: ReadingContext): ItemUpdate {
+    const { raw } = item.payload;
+    const invalid = (errors: string[]): ItemUpdate => ({
+      payload: { raw },
+      duplicateOfQuestionId: null,
+      status: "INVALID",
+      errors,
+    });
+    const normalised = normaliseRow(raw, context.mapping, context.outline, context.answerStyle);
+    if (!normalised.ok) return invalid(normalised.errors);
+
+    const { row } = normalised;
+    if (row.image) {
+      const assetId = context.images.get(row.image.reference);
+      if (!assetId) return invalid(["IMAGE_NOT_UPLOADED"]);
+      row.image = { ...row.image, reference: assetId };
+    }
+    const content = toDraftContent(row, {
+      taxonomyVersionId: context.taxonomyVersionId,
+      passageId: null,
+      fallbackSource: sourceOf(item, context.batch),
+    });
+    const problems = this.author.contentProblems(content);
+    if (problems.length > 0) return invalid([...new Set(problems.map((p) => p.rule))]);
     return {
-      ...base,
-      status: "VALID",
       payload: {
-        raw: item.payload.raw,
-        row: normalised.row,
-        fingerprint: stemFingerprint(normalised.row.stem),
+        raw,
+        row,
+        fingerprint: questionFingerprint({
+          text: content.stem.blocks.map(blockAsText).join(" "),
+          passage: row.passage,
+        }),
       },
+      duplicateOfQuestionId: null,
+      status: "VALID",
       errors: [],
     };
   }
@@ -278,22 +382,36 @@ function sourceOf(item: ImportItem, batch: ImportBatch): string {
   return `${batch.originalFilename} · ${item.sourceLocator}`;
 }
 
+/** VALID rows, and rows an interrupted call claimed without recording a draft. */
+function needsDraft(item: ImportItem): boolean {
+  return (
+    item.status === "VALID" ||
+    (item.status === "IMPORTED" && item.resultingQuestionVersionId === null)
+  );
+}
+
+/** The code of a row that brings none: always the same for the row, so a retry cannot duplicate it. */
+const codeOf = (itemId: string) => `Q-${itemId.replaceAll("-", "").toUpperCase()}`;
+
 const textContent = (text: string): RichContent => ({ blocks: [{ type: "text", text }] });
 
 function toDraftContent(
   row: NormalisedRow,
-  taxonomyVersionId: string,
-  fallbackSource: string,
+  target: { taxonomyVersionId: string; passageId: string | null; fallbackSource: string },
 ): DraftContent {
+  const stem = textContent(row.stem);
+  if (row.image) {
+    stem.blocks.unshift({ type: "image", assetId: row.image.reference, alt: row.image.alt });
+  }
   return {
     questionType: row.questionType,
-    stem: textContent(row.stem),
+    stem,
     explanation: row.explanation ? textContent(row.explanation) : null,
     difficulty: row.difficulty,
-    taxonomyVersionId,
-    passageId: null,
+    taxonomyVersionId: target.taxonomyVersionId,
+    passageId: target.passageId,
     sourceType: IMPORT_SOURCE_TYPE,
-    sourceReference: row.source ?? fallbackSource,
+    sourceReference: row.source ?? target.fallbackSource,
     options: row.options.map((option, index) => ({
       key: option.key,
       content: textContent(option.text),

@@ -1,18 +1,23 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { SYSTEM_ACTOR } from "../../../common/actor.js";
+import { ExistingAccountUnverified } from "../domain/auth.errors.js";
 import {
   AUTH_STORE,
   type AuthStore,
+  CLOCK,
+  type Clock,
   PASSWORD_HASHER,
   type PasswordHasher,
 } from "../domain/ports.js";
 
-/** Already validated at the boundary (the CLI), with the same schema as sign-up. */
+/** Already validated at the boundary (the CLI), under the identity and password rules of sign-up. */
 export interface AdminBootstrapCommand {
   email?: string | undefined;
   phone?: string | undefined;
   password: string;
+  /** Promote an existing account even though its identifier was never verified. */
+  promoteExisting?: boolean | undefined;
 }
 
 export type AdminBootstrapOutcome = "created" | "promoted" | "already-admin";
@@ -24,12 +29,18 @@ export type AdminBootstrapOutcome = "created" | "promoted" | "already-admin";
  * Idempotent. When an account with the identifier already exists, it is
  * granted ADMIN and its password is left untouched: running the tool must not
  * become a way to take over an existing account by resetting its password.
+ *
+ * The reverse is guarded too. Anyone can sign up with an address that is not
+ * theirs and wait for it to be promoted, so an account whose identifier was
+ * never verified is refused unless the operator insists, and promotion signs
+ * the account out everywhere.
  */
 @Injectable()
 export class AdminBootstrapService {
   constructor(
     @Inject(AUTH_STORE) private readonly store: AuthStore,
     @Inject(PASSWORD_HASHER) private readonly hasher: PasswordHasher,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   async ensureAdmin(
@@ -41,10 +52,7 @@ export class AdminBootstrapService {
         ? await this.store.findCredentialsByPhone(command.phone)
         : null;
 
-    if (existing) {
-      const granted = await this.store.grantRole(existing.userId, "ADMIN", SYSTEM_ACTOR);
-      return { userId: existing.userId, outcome: granted ? "promoted" : "already-admin" };
-    }
+    if (existing) return this.promote(existing.userId, command);
 
     const user = await this.store.createAdmin(
       {
@@ -58,5 +66,22 @@ export class AdminBootstrapService {
       SYSTEM_ACTOR,
     );
     return { userId: user.id, outcome: "created" };
+  }
+
+  private async promote(
+    userId: string,
+    command: AdminBootstrapCommand,
+  ): Promise<{ userId: string; outcome: AdminBootstrapOutcome }> {
+    const { roles } = await this.store.loadAccess(userId);
+    if (roles.includes("ADMIN")) return { userId, outcome: "already-admin" };
+
+    // The account was found by email when one was given, else by phone — and nothing verifies a phone.
+    const identifier = command.email ? "email" : "phone";
+    const verified =
+      identifier === "email" && (await this.store.findProfile(userId))?.emailVerifiedAt != null;
+    if (!verified && !command.promoteExisting) throw new ExistingAccountUnverified(identifier);
+
+    const promoted = await this.store.promoteToAdmin(userId, SYSTEM_ACTOR, this.clock.now());
+    return { userId, outcome: promoted ? "promoted" : "already-admin" };
   }
 }

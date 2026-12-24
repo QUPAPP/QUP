@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { InjectPinoLogger, PinoLogger } from "nestjs-pino";
+import { z } from "zod";
 
 import type { ActorContext } from "../../../common/actor.js";
 import { APP_CONFIG, type AppConfig } from "../../../config/app-config.js";
@@ -15,6 +16,7 @@ import {
   PlanNotAvailable,
   ProviderPaymentDoesNotMatch,
   ProviderPaymentNotPaid,
+  SettledByAnotherProviderPayment,
   WebhookProviderUnknown,
 } from "../domain/billing.errors.js";
 import { accessSummary } from "../domain/entitlement-period.js";
@@ -179,7 +181,8 @@ export class PaymentsService implements PaymentReceipts {
    * An admin links one of our payments to the provider's payment by hand (RUNBOOK.md §6), for
    * when the webhook never came: a student paid and has no access. The provider is asked, as for
    * a webhook, and only its answer counts — the amount and currency must match, and one provider
-   * payment settles at most one of ours (0023). Settling or refunding is audited with the admin.
+   * payment settles at most one of ours (0023) and only that one can refund it. Settling or
+   * refunding is audited with the admin.
    */
   async reconcile(
     paymentId: string,
@@ -216,13 +219,16 @@ export class PaymentsService implements PaymentReceipts {
           actor,
         );
         break;
-      case "REFUNDED":
-        outcome = await this.store.refundPayment(
+      case "REFUNDED": {
+        const result = await this.store.refundPayment(
           payment.id,
           { providerPaymentId: confirmed.id },
           actor,
         );
+        if (result === "SETTLED_BY_ANOTHER") throw new SettledByAnotherProviderPayment();
+        outcome = result;
         break;
+      }
       case "PARTIALLY_REFUNDED":
       case "OTHER":
         throw new ProviderPaymentNotPaid();
@@ -234,16 +240,46 @@ export class PaymentsService implements PaymentReceipts {
     return { outcome, payment: (await this.store.findPayment(payment.id)) ?? payment };
   }
 
+  /**
+   * The payment an event is about: the one whose checkout it names, or, when it
+   * names no checkout, the one whose id we put on the checkout and the provider
+   * echoes back.
+   */
+  private async paymentOf(
+    provider: PaymentProvider,
+    event: ProviderEvent,
+  ): Promise<Payment | null> {
+    if (event.checkoutReference !== null) {
+      return this.store.findPaymentByProviderReference(provider.name, event.checkoutReference);
+    }
+    // Free text to the provider, so it may not be an id at all.
+    if (event.paymentId === null || !z.uuid().safeParse(event.paymentId).success) return null;
+    const payment = await this.store.findPayment(event.paymentId);
+    return payment?.provider === provider.name ? payment : null;
+  }
+
   private async applyEvent(
     provider: PaymentProvider,
     event: ProviderEvent,
     actor: ActorContext,
   ): Promise<WebhookOutcome> {
-    const payment = event.checkoutReference
-      ? await this.store.findPaymentByProviderReference(provider.name, event.checkoutReference)
-      : null;
-    // Not ours — e.g. a link created by hand in the provider's dashboard.
-    if (!payment) return "UNKNOWN_PAYMENT";
+    const payment = await this.paymentOf(provider, event);
+    if (!payment) {
+      // Naming no payment, it is not ours — e.g. a link made by hand in the provider's dashboard.
+      // Naming one, somebody may have paid us and got nothing: for a person to look at (RUNBOOK.md §6).
+      if (event.paymentId !== null) {
+        this.logger.warn(
+          {
+            eventType: event.type,
+            providerPaymentId: event.providerPaymentId,
+            checkoutReference: event.checkoutReference,
+            namedPaymentId: event.paymentId,
+          },
+          "Webhook names one of our payments but could not be matched to it",
+        );
+      }
+      return "UNKNOWN_PAYMENT";
+    }
     if (event.paymentId !== null && event.paymentId !== payment.id) {
       this.logger.error(
         { paymentId: payment.id, eventType: event.type },
@@ -286,8 +322,20 @@ export class PaymentsService implements PaymentReceipts {
           actor,
         );
       }
-      case "REFUNDED":
-        return this.store.refundPayment(payment.id, { providerPaymentId: confirmed.id }, actor);
+      case "REFUNDED": {
+        const result = await this.store.refundPayment(
+          payment.id,
+          { providerPaymentId: confirmed.id },
+          actor,
+        );
+        if (result !== "SETTLED_BY_ANOTHER") return result;
+        // E.g. the student paid the same checkout twice and got the second payment back.
+        this.logger.warn(
+          { paymentId: payment.id, providerPaymentId: confirmed.id },
+          "The refunded provider payment is not the one that settled this payment; access kept",
+        );
+        return "PAYMENT_MISMATCH";
+      }
       case "PARTIALLY_REFUNDED":
         // OPEN_QUESTIONS.md #5a: no rule yet for partial refunds; access is kept.
         this.logger.warn({ paymentId: payment.id }, "Payment partially refunded at the provider");

@@ -83,6 +83,12 @@ Implemented (apps/api):
 - passwords: Argon2id (m=19 MiB, t=2, p=1); 12–128 characters, no composition rules (OWASP ASVS V2.1).
 - login: identical response and comparable timing for unknown account vs wrong password.
 - suspending a user revokes access on the next request, not at session expiry.
+- changing the password signs out every other session in the same transaction.
+- first administrator: command line only (`pnpm admin:create`). An existing account is promoted only if
+  the email it is named by is verified, or the operator passes `--promote-existing`: signing up does not
+  prove who owns an address, so an attacker could register the future administrator's and wait. A phone
+  is never verified. Promotion never changes the password, signs the account out of every session, and is
+  audited (`user.role.grant`).
 - rate limit: per-IP budget on login/register (in-memory; move to Redis before running multiple instances).
 
 One-time codes (email verification, password reset — apps/api `otp-policy.ts`, `drizzle-otp-store.ts`):
@@ -193,7 +199,12 @@ Implemented (Stream):
 - The event is a hint, not the authority: status, amount and currency are re-read from Stream's API
   before any transition. Makes forged-content, stale and replayed events harmless — which is why no
   timestamp tolerance is enforced (Stream retries for 12 h and does not document re-signing).
-- A payment found by its checkout must also match the payment id echoed in the event metadata.
+- A payment found by its checkout must also match the payment id echoed in the event metadata. An event
+  that names no checkout is matched by that id alone (we set it, the delivery is signed, and Stream is
+  still asked for status and amount). An event that names a payment of ours and matches none is logged as
+  a warning, never dropped silently.
+- Only the provider payment that settled a payment can refund it, by webhook or by an admin's
+  reconciliation: another refunded payment's id changes nothing.
 - Paid amount ≠ recorded amount ⇒ no entitlement, error logged.
 - Stream credentials come from the environment only, are redacted from logs, are sent to the
   configured base URL only (redirects refused, https required in production), and never appear in
@@ -241,6 +252,11 @@ Never log:
 - authorization headers.
 - provider secrets.
 - sensitive payment payload.
+- the values a query was given. Drizzle puts them in a failed query's message, stack and `params`, and
+  PostgreSQL quotes them in `detail`: for a sign-up, an email address and a password hash.
+  `infrastructure/logging/loggable-error.ts` describes a database error by its SQL text, code, table and
+  constraint only. It is the log's error serializer, and writes the outbox's `last_error`, which admins
+  can read. Rows written before 2026-12-24 may still hold such values.
 
 Audit:
 - role/permission changes.

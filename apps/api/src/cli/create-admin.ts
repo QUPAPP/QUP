@@ -4,20 +4,26 @@ import { existsSync } from "node:fs";
 import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
 
 import { NestFactory } from "@nestjs/core";
 
 import { AppModule } from "../app.module.js";
 import { InvalidConfigError, loadConfig } from "../config/app-config.js";
+import { errorSummary } from "../infrastructure/logging/loggable-error.js";
 import { AdminBootstrapService } from "../modules/auth/application/admin-bootstrap.service.js";
-import { registerBody } from "../modules/auth/presentation/auth.dto.js";
+import { ExistingAccountUnverified } from "../modules/auth/domain/auth.errors.js";
+import { adminCommand, parseAdminArgs } from "./admin-command.js";
 
 /**
  * Creates (or promotes) an administrator.
  *
  *   pnpm admin:create --email admin@example.com
  *   pnpm admin:create --phone +966500000000
+ *   pnpm admin:create --email admin@example.com --promote-existing
+ *
+ * An account that already exists is refused while its email is unverified
+ * (a phone always is), because anyone could have registered it:
+ * --promote-existing says you know whose account it is.
  *
  * The password is never taken as an argument — arguments end up in shell
  * history and process listings. It is read from QUP_ADMIN_PASSWORD, or typed
@@ -58,18 +64,8 @@ async function readPassword(): Promise<string> {
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({
-    options: { email: { type: "string" }, phone: { type: "string" } },
-    strict: true,
-  });
-
-  const parsed = registerBody.safeParse({ ...values, password: await readPassword() });
-  if (!parsed.success) {
-    const problems = parsed.error.issues.map(
-      (i) => `  - ${i.path.join(".") || "input"}: ${i.message}`,
-    );
-    throw new Error(`Invalid input:\n${problems.join("\n")}`);
-  }
+  const args = parseAdminArgs(process.argv.slice(2));
+  const command = adminCommand(args, await readPassword());
 
   const config = loadConfig({ ...process.env, LOG_LEVEL: process.env.LOG_LEVEL ?? "warn" });
   const app = await NestFactory.createApplicationContext(AppModule.forRoot(config), {
@@ -77,10 +73,11 @@ async function main(): Promise<void> {
     logger: false,
   });
   try {
-    const result = await app.get(AdminBootstrapService).ensureAdmin(parsed.data);
+    const result = await app.get(AdminBootstrapService).ensureAdmin(command);
     const messages = {
       created: "Administrator created.",
-      promoted: "Existing account granted ADMIN. Its password was not changed.",
+      promoted:
+        "Existing account granted ADMIN and signed out everywhere. Its password was not changed.",
       "already-admin": "Account is already an administrator. Nothing changed.",
     } as const;
     console.log(`${messages[result.outcome]} (user id ${result.userId})`);
@@ -89,9 +86,15 @@ async function main(): Promise<void> {
   }
 }
 
+const UNVERIFIED_HINT = [
+  "Anyone could have registered it, and would become an administrator. Either:",
+  "  - verify its email first (sign in as its owner, or reset its password by email) and pass --email;",
+  "  - or run this again with --promote-existing if you are sure whose account it is.",
+].join("\n");
+
 main().catch((error: unknown) => {
-  const message =
-    error instanceof InvalidConfigError || error instanceof Error ? error.message : String(error);
-  console.error(message);
+  // A failed insert's own message would print the password hash (loggable-error.ts).
+  console.error(error instanceof InvalidConfigError ? error.message : errorSummary(error));
+  if (error instanceof ExistingAccountUnverified) console.error(UNVERIFIED_HINT);
   process.exit(1);
 });

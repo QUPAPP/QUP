@@ -9,6 +9,7 @@ import { useForm } from "react-hook-form";
 import { AdminGate } from "@/components/admin/admin-gate";
 import { ConfirmAction } from "@/components/admin/confirm-action";
 import { useSingleFlight } from "@/components/admin/use-single-flight";
+import { FilePicker } from "@/components/file-picker";
 import { Icon } from "@/components/icon";
 import { PageHeading } from "@/components/page-heading";
 import { ErrorNotice, Loading } from "@/components/status";
@@ -31,11 +32,12 @@ import {
   MAX_OPTIONS,
   type MappingForm,
   mappingFormSchema,
+  mayIncludeDuplicate,
   rowErrorLabel,
   toProcessBody,
 } from "@/lib/import-mapping";
 import { ADMIN_PERMISSIONS } from "@/lib/permissions";
-import { listAuthoringTaxonomies } from "@/lib/question-api";
+import { listAuthoringTaxonomies, readAsBase64, uploadQuestionAsset } from "@/lib/question-api";
 
 const PAGE_SIZE = 50;
 const OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
@@ -100,6 +102,9 @@ function Import({ userId, batchId }: { userId: string; batchId: string }) {
         title={current.originalFilename}
         description={`${current.detectedType} · ${countText(current.headers.length, COLUMNS)} · ${BATCH_STATUS_LABELS[current.status]}`}
       />
+      {!imported && (current.mapping?.image ?? current.suggestedMapping?.image) ? (
+        <ImagesSection />
+      ) : null}
       {imported ? null : <MappingSection batch={current} onProcessed={refresh} />}
       {current.totals && current.status !== "UPLOADED" ? <Report batch={current} /> : null}
       {current.status !== "UPLOADED" ? (
@@ -109,6 +114,50 @@ function Import({ userId, batchId }: { userId: string; batchId: string }) {
         </>
       ) : null}
     </main>
+  );
+}
+
+/** Uploads the question images a file points at; the bank recognises each by its bytes. */
+function ImagesSection() {
+  const [files, setFiles] = useState<File[]>([]);
+  const [done, setDone] = useState(0);
+  const send = useSingleFlight(async (chosen: File[]) => {
+    for (const [index, file] of chosen.entries()) {
+      await uploadQuestionAsset(await readAsBase64(file));
+      setDone(index + 1);
+    }
+  });
+  const upload = useMutation({ mutationFn: send, onMutate: () => setDone(0) });
+  return (
+    <section className="card stack" aria-labelledby="images-heading">
+      <h2 id="images-heading">صور الأسئلة</h2>
+      <p className="small muted">
+        ارفع صور هذا الملف قبل فحص الصفوف. تُعرف كل صورة من محتواها لا من اسمها، ورفعها مرتين لا
+        يكررها.
+      </p>
+      {upload.isError ? (
+        <ErrorNotice error={upload.error}>
+          <p className="small">{`توقف الرفع عند: ${files[done]?.name ?? ""}`}</p>
+        </ErrorNotice>
+      ) : null}
+      <FilePicker
+        id="import-images"
+        accept="image/png,image/jpeg,image/webp"
+        multiple
+        onChange={(event) => setFiles([...(event.target.files ?? [])])}
+      />
+      <button
+        type="button"
+        className="btn"
+        disabled={files.length === 0 || upload.isPending}
+        onClick={() => upload.mutate(files)}
+      >
+        {upload.isPending ? "جارٍ الرفع…" : "رفع الصور"}
+      </button>
+      {upload.isPending || upload.isSuccess ? (
+        <p className="small muted" role="status">{`رُفع ${done} من ${files.length}`}</p>
+      ) : null}
+    </section>
   );
 }
 
@@ -283,13 +332,22 @@ function Report({ batch }: { batch: ImportBatch }) {
 }
 
 function CreateDrafts({ batch, onDone }: { batch: ImportBatch; onDone: () => Promise<unknown> }) {
-  const send = useSingleFlight(() => createImportDrafts(batch.id));
-  const create = useMutation({ mutationFn: send, onSuccess: onDone });
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const send = useSingleFlight(() => createImportDrafts(batch.id, setRemaining));
+  const create = useMutation({
+    mutationFn: send,
+    onMutate: () => setRemaining(null),
+    // Also after a failure: the slices before it did create their drafts.
+    onSettled: onDone,
+  });
   const ready = batch.totals?.valid ?? 0;
   return (
     <section className="card stack" aria-labelledby="drafts-heading">
       <h2 id="drafts-heading">إنشاء المسودات</h2>
       {create.isError ? <ErrorNotice error={create.error} /> : null}
+      {create.isPending && remaining !== null ? (
+        <p className="small muted" role="status">{`بقي ${countText(remaining, ROWS)}`}</p>
+      ) : null}
       {ready > 0 ? (
         <ConfirmAction
           label={`إنشاء ${ready} مسودة`}
@@ -405,7 +463,8 @@ function Row({
 }) {
   const stem = item.question?.stem ?? (stemColumn ? item.cells[stemColumn] : "") ?? "";
   const canSkip = item.status !== "IMPORTED" && item.status !== "SKIPPED";
-  const canInclude = item.status === "DUPLICATE" || item.status === "SKIPPED";
+  const canInclude =
+    (item.status === "DUPLICATE" && mayIncludeDuplicate(item.errors)) || item.status === "SKIPPED";
   return (
     <li className="admin-row import-row">
       <div className="admin-row__main">

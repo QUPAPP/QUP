@@ -3,6 +3,7 @@ import type { INestApplicationContext } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import type { Database } from "@qup/db";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DATABASE } from "../../src/infrastructure/database/database.module.js";
 import { OutboxEventType, writeOutbox } from "../../src/infrastructure/outbox/outbox.js";
@@ -191,6 +192,63 @@ describe("transactional outbox", () => {
     const [final] = await e2eSql<{ status: string; attempts: number }[]>`
       SELECT status, attempts FROM outbox_events WHERE id = ${bad}`;
     expect(final).toEqual({ status: "FAILED", attempts: OUTBOX_CONFIG.maxAttempts });
+  });
+
+  it("keeps a failed query's reason on the event, never the values it was given", async () => {
+    const email = "sara@example.com";
+    const testRelay = new OutboxRelay(
+      db,
+      [
+        {
+          handles: ["test.query-fails"],
+          // A real failure from PostgreSQL, through Drizzle: "sara@…" is not a uuid.
+          handle: async () => {
+            await db.execute(sql`SELECT ${email}::text::uuid`);
+          },
+        },
+      ],
+      quiet,
+    );
+    const id = await insertEvent("test.query-fails");
+
+    await testRelay.drain();
+
+    const [row] = await e2eSql<{ status: string; last_error: string }[]>`
+      SELECT status, last_error FROM outbox_events WHERE id = ${id}`;
+    expect(row?.status).toBe("PENDING");
+    expect(row?.last_error).toContain("22P02");
+    expect(row?.last_error).not.toContain(email);
+  });
+
+  it("does not take an event while a handler of it is paused, and does once it is not", async () => {
+    const handled: string[] = [];
+    let ready = false;
+    const pausable: OutboxHandler = {
+      handles: ["test.paused"],
+      paused: () => !ready,
+      handle: async (event) => void handled.push(event.id),
+    };
+    // Another handler of the same event is ready: the event still waits for both.
+    const other: OutboxHandler = {
+      handles: ["test.paused", "test.not-paused"],
+      handle: async (event) => void handled.push(event.id),
+    };
+    const testRelay = new OutboxRelay(db, [pausable, other], quiet);
+    const waiting = await insertEvent("test.paused", { minutesAgo: 5 });
+    const free = await insertEvent("test.not-paused");
+
+    await testRelay.drain();
+    expect(handled).toEqual([free]);
+    const [untouched] = await e2eSql<{ status: string; attempts: number; last_error: null }[]>`
+      SELECT status, attempts, last_error FROM outbox_events WHERE id = ${waiting}`;
+    expect(untouched).toEqual({ status: "PENDING", attempts: 0, last_error: null });
+
+    ready = true;
+    await testRelay.drain();
+    expect(handled).toEqual([free, waiting, waiting]);
+    const [done] = await e2eSql<{ status: string }[]>`
+      SELECT status FROM outbox_events WHERE id = ${waiting}`;
+    expect(done?.status).toBe("PUBLISHED");
   });
 
   it("takes back an event whose worker stopped mid-way", async () => {

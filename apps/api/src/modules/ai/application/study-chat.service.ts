@@ -14,6 +14,7 @@ import {
 import {
   AiChatClosedDuringExam,
   AiChatLimitReached,
+  AiExamNotAvailable,
   AiFreeLimitReached,
   AiStudyChatOff,
 } from "../domain/ai.errors.js";
@@ -110,8 +111,8 @@ export class StudyChatService {
   }
 
   private async reply(studentId: string, examId: string, message: string): Promise<ChatReplyView> {
-    if (await this.timedExams.mockExamRunning(studentId, examId))
-      throw new AiChatClosedDuringExam();
+    if ((await this.catalog.examStatus(examId)) !== "ACTIVE") throw new AiExamNotAvailable();
+    if (await this.timedExams.mockExamRunning(studentId)) throw new AiChatClosedDuringExam();
     const allowance = await this.allowance(studentId, examId);
     if (allowance.freeRemaining === 0) {
       const trial = await this.settings.current(AI_FREE_TRIAL_KEY);

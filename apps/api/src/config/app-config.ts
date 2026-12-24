@@ -504,7 +504,7 @@ export function disabledFeatures(config: AppConfig): string[] {
   }
   if (config.email.sndr === null) {
     off.push(
-      "Email is off: set SNDR_API_KEY, SNDR_FROM and OTP_SECRET (email verification and password reset codes answer 503).",
+      "Email is off: set SNDR_API_KEY, SNDR_FROM and OTP_SECRET (email verification and password reset codes answer 503; receipts and notices wait in the outbox).",
     );
   }
   if (config.isProduction && config.storage.driver === "local") {

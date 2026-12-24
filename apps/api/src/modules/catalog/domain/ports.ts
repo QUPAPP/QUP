@@ -69,6 +69,11 @@ export interface NewSkill {
   displayOrder: number | undefined;
 }
 
+/** Domains with their skills, to be written in one go; listed in display order. */
+export type TaxonomyOutlineDraft = (Omit<NewDomain, "taxonomyVersionId" | "displayOrder"> & {
+  skills: Omit<NewSkill, "domainId" | "displayOrder">[];
+})[];
+
 export interface DomainChanges {
   name?: string | undefined;
   description?: string | null | undefined;
@@ -195,6 +200,8 @@ export interface CatalogStore {
   createDomain(domain: NewDomain): Promise<CreatedNode>;
   createSkill(skill: NewSkill): Promise<CreatedNode>;
   createSubskill(subskill: NewSubskill): Promise<CreatedNode>;
+  /** Adds all the domains and skills, or none of them. */
+  createOutline(versionId: string, outline: TaxonomyOutlineDraft): Promise<void>;
   updateDomain(domainId: string, changes: DomainChanges): Promise<void>;
   updateSkill(skillId: string, changes: SkillChanges): Promise<void>;
   updateSubskill(subskillId: string, changes: SubskillChanges): Promise<void>;

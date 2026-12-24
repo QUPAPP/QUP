@@ -37,7 +37,9 @@ export default function FullReassessmentPage() {
         description="تقيس الاختبار كله من جديد بأسئلة لم ترها قدر الإمكان، ثم تقارن نتيجتك بقياسك السابق مهارةً مهارة."
       />
       {status.isPending ? <Loading /> : null}
-      {status.isError ? <ErrorNotice error={status.error} /> : null}
+      {status.isError ? (
+        <ErrorNotice error={status.error} onRetry={() => void status.refetch()} />
+      ) : null}
       {status.data ? <State examId={examId} status={status.data} /> : null}
     </main>
   );

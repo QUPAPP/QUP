@@ -49,6 +49,42 @@ export function nextEntitlementPeriod(input: {
 }
 
 /**
+ * Where entitlements that have not started move to after one of the student's
+ * entitlements for the exam was taken back. Each was queued behind what the
+ * student then had (nextEntitlementPeriod); with that gone it would leave them
+ * without access they paid for until its old start. So each starts as soon as
+ * the access before it ends — now, when there is none — for as long as it was
+ * going to run. Returns only those that move, first to start first.
+ *
+ * `existing`: the student's entitlements for the exam, after the change.
+ */
+export function periodsPulledForward(input: {
+  now: Date;
+  existing: readonly (EntitlementWindow & { id: string })[];
+}): (EntitlementPeriod & { id: string })[] {
+  const { now, existing } = input;
+  let accessEnds = Math.max(
+    now.getTime(),
+    ...existing.filter((e) => isInForce(e, now)).map((e) => e.endsAt?.getTime() ?? 0),
+  );
+
+  const moved: (EntitlementPeriod & { id: string })[] = [];
+  const queued = existing
+    .filter((e) => e.status === "ACTIVE" && e.startsAt.getTime() > now.getTime())
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  for (const { id, startsAt, endsAt } of queued) {
+    // Forward only: a period is never put off.
+    const start = Math.min(startsAt.getTime(), accessEnds);
+    const end = endsAt === null ? null : start + (endsAt.getTime() - startsAt.getTime());
+    if (start !== startsAt.getTime()) {
+      moved.push({ id, startsAt: new Date(start), endsAt: end === null ? null : new Date(end) });
+    }
+    if (end !== null) accessEnds = Math.max(accessEnds, end);
+  }
+  return moved;
+}
+
+/**
  * How long the student's access lasts, across all entitlements in force or
  * queued behind them. `hasAccess` false means nothing is in force right now.
  */

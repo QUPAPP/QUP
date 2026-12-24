@@ -4,6 +4,7 @@ import { ApiError } from "../src/lib/api";
 import {
   getTaxonomyOutline,
   listQuestions,
+  moveAllVersions,
   reviewVersion,
   submitForReview,
   updateDraft,
@@ -31,6 +32,42 @@ describe("question client", () => {
       "/api/v1/admin/questions?limit=20&offset=40&status=DRAFT",
       expect.objectContaining({ method: "GET" }),
     );
+  });
+
+  it("moves everything the filters match, passing over what is refused", async () => {
+    const page = (ids: string[]) =>
+      Response.json({
+        items: ids.map((id) => ({ latestVersion: { id } })),
+        page: { limit: 100, offset: 0, total: 9 },
+      });
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(page(["a", "b"]))
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [
+            { versionId: "a", error: null },
+            { versionId: "b", error: "QUESTION_CONTENT_INVALID" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(page(["c"]))
+      .mockResolvedValueOnce(Response.json({ results: [{ versionId: "c", error: null }] }))
+      .mockResolvedValueOnce(page([]));
+    vi.stubGlobal("fetch", request);
+
+    expect(await moveAllVersions("submit-review", { skillId: "s1" })).toEqual({
+      moved: 2,
+      refused: { QUESTION_CONTENT_INVALID: 1 },
+    });
+    const urls = request.mock.calls.map(([url]) => String(url));
+    expect(urls[0]).toBe(
+      "/api/v1/admin/questions?limit=100&offset=0&status=DRAFT&skillId=s1&order=CODE",
+    );
+    expect(urls[1]).toBe("/api/v1/admin/question-versions/bulk/submit-review");
+    // The refused question is still first in the list: the next slice starts after it.
+    expect(urls[2]).toContain("offset=1");
+    expect(urls[4]).toContain("offset=1");
   });
 
   it("replaces a draft's content with PUT", async () => {

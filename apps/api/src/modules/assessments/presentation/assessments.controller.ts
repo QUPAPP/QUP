@@ -10,7 +10,7 @@ import {
   Query,
   Res,
 } from "@nestjs/common";
-import { ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { ApiHeader, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { FastifyReply } from "fastify";
 
 import { requireIdempotencyKey } from "../../../common/http/idempotency-key.js";
@@ -29,6 +29,7 @@ import {
   sessionHistoryQuery,
   skipBody,
 } from "./assessments.dto.js";
+import { preliminaryResultSchema, sessionDetailSchema } from "./assessments.openapi.js";
 import { toPreliminaryResultView } from "./assessments.views.js";
 
 const uuid = new ZodValidationPipe(uuidParam);
@@ -272,13 +273,23 @@ export class AssessmentsController {
   }
 
   @Get("assessments/:sessionId")
+  @ApiOperation({
+    summary: "One of the caller's sessions: status, progress, and the clock of a timed one.",
+  })
+  @ApiOkResponse({ schema: sessionDetailSchema })
   async get(@CurrentPrincipal() principal: Principal, @Param("sessionId", uuid) sessionId: string) {
     const { session, progress } = await this.assessments.get(principal.userId, sessionId);
-    return toSessionView(session, progress, await this.assessments.deadlineOf(session, progress));
+    const deadline = await this.assessments.deadlineOf(session, progress);
+    return {
+      ...toSessionView(session, progress, deadline),
+      // The clock `deadline` is measured on: a client counts down from it, not from its own.
+      serverTime: new Date().toISOString(),
+    };
   }
 
   @Post("assessments/:sessionId/start")
   @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ schema: sessionDetailSchema })
   async start(
     @CurrentPrincipal() principal: Principal,
     @Param("sessionId", uuid) sessionId: string,
@@ -357,8 +368,9 @@ export class AssessmentsController {
   @Get("assessments/:sessionId/result")
   @ApiOperation({
     summary:
-      "Preliminary result of a completed mini diagnostic: score, diagnostic level, up to 2 strengths and 3 weaknesses.",
+      "Preliminary result of a completed mini diagnostic: score, diagnostic level on its scale, up to 2 strengths and 3 weaknesses.",
   })
+  @ApiOkResponse({ schema: preliminaryResultSchema })
   async result(
     @CurrentPrincipal() principal: Principal,
     @Param("sessionId", uuid) sessionId: string,

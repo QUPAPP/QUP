@@ -70,12 +70,26 @@ export interface AuthStore {
   createStudent(user: NewUser): Promise<UserProfile>;
   /** Creates the user with the ADMIN role and audits the grant, atomically. */
   createAdmin(user: NewUser, actor: ActorContext): Promise<UserProfile>;
-  /** Grants a role and audits it. Returns false when the user already held it. */
-  grantRole(userId: string, role: RoleCode, actor: ActorContext): Promise<boolean>;
+  /**
+   * Grants ADMIN to an existing user, audits it and signs the user out
+   * everywhere, atomically: no session opened before the grant carries it.
+   * Returns false, changing nothing, when the user is already an administrator.
+   */
+  promoteToAdmin(userId: string, actor: ActorContext, at: Date): Promise<boolean>;
   findProfile(userId: string): Promise<UserProfile | null>;
   findCredentialsById(userId: string): Promise<StoredCredentials | null>;
   updateDisplayName(userId: string, displayName: string | null): Promise<UserProfile | null>;
-  updatePasswordHash(userId: string, passwordHash: string, at: Date): Promise<void>;
+  /**
+   * Sets the new password, revokes every session but `keepSessionId` and queues
+   * the "your password changed" email, atomically: whoever knew the old
+   * password is never left signed in under the new one.
+   */
+  changePassword(input: {
+    userId: string;
+    passwordHash: string;
+    keepSessionId: string;
+    at: Date;
+  }): Promise<void>;
   loadAccess(userId: string): Promise<UserAccess>;
   recordLogin(userId: string, at: Date): Promise<void>;
   /** Records that the person accepted this terms version now (after the documents changed). */
