@@ -43,7 +43,13 @@ UNCLEAR_LINES = (
     "ما العامل المباشر الذي يتيح الحركة",
     "أي معلم بنيوي تتوقعه",
 )
+# The package writes its Arabic questions with ٣ and their options with 3.
+WESTERN_NUMBER = re.compile(r"(?<![A-Za-z0-9.])(?:\d+(?:\.\d+)?|\.\d+)(?![A-Za-z0-9])")
+ARABIC_DIGITS = str.maketrans("0123456789.", "٠١٢٣٤٥٦٧٨٩٫")
 SAME_BOTH_SIDES = re.compile(r"\s*الحساب: ([^=]+?) = \1\.(?=\s|$)")
+
+OPTION_FIELDS = ("الخيار أ", "الخيار ب", "الخيار ج", "الخيار د")
+ARABIC_EXAMS = ("GAT", "TAHSILI")
 
 # Domain -> (code, weight). STEP listening (weight 20) joins when it has audio.
 DOMAINS = {
@@ -247,20 +253,34 @@ def split_passage(row):
     return passage.strip(), question.strip()
 
 
+def arabic_numbers(text):
+    def rewrite(match):
+        number = match.group()
+        return (f"0{number}" if number.startswith(".") else number).translate(ARABIC_DIGITS)
+
+    return WESTERN_NUMBER.sub(rewrite, text)
+
+
 def question_row(row, exam):
     passage, stem = split_passage(row)
     domain = DOMAINS[exam][row["category"]][0]
-    return {
+    question = {
         "رمز السؤال": row["id"],
         "القطعة": passage,
         "السؤال": stem,
-        **{f"الخيار {ar}": row[f"option_{en}"] for ar, en in zip("أبجد", "ABCD")},
+        **{field: row[f"option_{key}"] for field, key in zip(OPTION_FIELDS, "ABCD")},
         "الإجابة الصحيحة": row["correct_key"],
         "رمز المهارة": f"{domain}.{skill_of(row)[0]}",
         "الشرح": SAME_BOTH_SIDES.sub("", row["explanation"]).strip(),
         "الصعوبة": row["difficulty"],
         "المصدر": f"QUP؛ مرجع المفهوم: {row['source_url']}",
     }
+    if exam in ARABIC_EXAMS:
+        for field in ("القطعة", "السؤال", *OPTION_FIELDS, "الشرح"):
+            question[field] = arabic_numbers(question[field])
+    if len({question[field] for field in OPTION_FIELDS}) != len(OPTION_FIELDS):
+        raise SystemExit(f"{row['id']}: two options are equal once written alike")
+    return question
 
 
 def outline(rows, exam):
