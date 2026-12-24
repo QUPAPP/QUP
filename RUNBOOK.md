@@ -56,6 +56,11 @@ DATABASE_URL=<target> pnpm db:verify    # checks the schema matches the code
 - Run them from a machine with database access, reviewed, before the code that needs them.
 - Take a snapshot first (§4b).
 - Never run them against production without the explicit go-ahead of whoever owns it.
+- `db:migrate` applies only migrations newer than the last one recorded, so it never fills a gap. Compare
+  the count in `drizzle.__drizzle_migrations` with `packages/db/migrations/meta/_journal.json`: production
+  ran without 0017 (`question_reports`) until 2026-12-24, which broke account deletion and question
+  reports. A missing one is applied by hand after a backup, in one transaction, together with its ledger
+  row: the file's sha256 (LF endings) as `hash` and the journal's `when` as `created_at`.
 
 ## 4. Client address and rate limits (C4)
 
@@ -90,8 +95,11 @@ refused because of the mismatch.
 - **Sign everyone out** (suspected session theft): delete all rows of `auth_sessions`.
   - This is destructive: every user must sign in again.
   - Do it only on the owner's decision. Tokens are stored only as hashes, so nothing else is needed.
-- **An administrator's password:** reset it with `pnpm admin:create --email <email>` from a machine
-  with database access (apps/api/README.md).
+- **An administrator's password:** like anyone's, with "نسيت كلمة المرور؟" (`/forgot-password`), which
+  needs email configured (§6b); or in `/account` while still signed in. `pnpm admin:create` never
+  changes the password of an account that exists. If the only administrator is locked out and email is
+  off, create a second one under another address (`pnpm admin:create --email <other email>`,
+  DEPLOYMENT.md §4) and remove the first one's roles from `/admin/users`.
 
 ## 5. Outbox worker
 
@@ -109,6 +117,11 @@ refused because of the mismatch.
 - **Run:** a second process from the qup-backend image, `node dist/worker.js`, with the same
   environment and no port (DEPLOYMENT.md). It is not deployed yet.
 - **Stopped worker:** events wait and nothing is lost. The learning metrics stop updating.
+- **Email not configured:** the worker says so when it starts (`[config] Email is off…`), leaves email
+  events (`notification.email.requested`) `PENDING` with no attempt counted, and handles everything
+  else. "بانتظار المعالجة" in `/admin/analytics` then keeps growing, and its oldest event keeps ageing:
+  that is these emails, not a stuck worker. They are sent once a worker with the SNDR variables runs —
+  all of them, so before turning email on after a long time without it, see §6b.
 - **Failed events:** after 8 attempts an event is `FAILED`, with `last_error`. Fix the cause, then
   requeue that event:
 
@@ -135,10 +148,22 @@ refused because of the mismatch.
      and currency, and that Stream payment has not settled another one (audited as
      `payment.settle` by the admin). Do not grant access by hand for a paid student: the payment
      would stay unsettled and its refund could not revoke it.
+- **"Webhook names one of our payments but could not be matched to it"** (a warning in the API log):
+  Stream reported a payment carrying one of our payment ids (`namedPaymentId`), but through a checkout
+  we have no record of, or under an id we do not have. Somebody may have paid and got nothing: look the
+  payment up by that id and reconcile it as above with `providerPaymentId`. An event that names no
+  checkout at all but does carry our payment id is matched by it, and needs nobody.
 - **Every payment** is listed in `/admin/billing` → "المدفوعات" with the student, the plan, Stream's
   payment id and the refund deadline (paid + 48 h).
 - **A refund:** make it in Stream's dashboard. Its `PAYMENT_REFUNDED` webhook marks the payment
   REFUNDED and revokes every entitlement it granted (all exams of a bundle). Nothing to do in QUP.
+  - A paid period that was queued behind the refunded one starts at once, with all its days. The same
+    happens when an admin revokes an entitlement. Each move is in the audit log
+    (`entitlement.reschedule`, with the old and new start).
+  - Only the Stream payment that settled a payment can refund it. If the student paid one checkout
+    twice and the second payment is refunded, their access stays (a warning is logged). Reconciling by
+    hand with the id of another refunded payment is refused
+    (`PAYMENT_SETTLED_BY_ANOTHER_PROVIDER_PAYMENT`).
 - **Price change:** edit the plan in `/admin/billing`. It applies to the next checkout; earlier
   payments keep their amount and terms. The change is in the audit log (`plan.update`).
 - **Never** mark a payment as paid in the database by hand.
@@ -167,11 +192,18 @@ refused because of the mismatch.
   - `SENT` and never `DELIVERED`: SNDR has not reported yet, or the webhook is not reaching the API
     (check SNDR → Webhooks for failed deliveries and `SNDR_WEBHOOK_SECRET`).
   - `BOUNCED`: the address does not exist. Tell the student to use another one.
-- **Receipts and notices missing:** the worker is not running, or events are stuck. `SELECT status, count(*)
+- **Receipts and notices missing:** the worker is not running, email is not configured on it (§5), or events
+  are stuck. `SELECT status, count(*)
   FROM outbox_events WHERE event_type = 'notification.email.requested' GROUP BY 1;` — `PENDING` means waiting
-  for the worker or for a retry; `FAILED` means the provider was down for ~20 minutes: after fixing it,
+  for the worker, for email to be configured, or for a retry; `FAILED` means the provider was down for ~20 minutes: after fixing it,
   `UPDATE outbox_events SET status = 'PENDING', attempts = 0, available_at = now() WHERE status = 'FAILED' AND
   event_type = 'notification.email.requested';` — safe, every email is sent once (idempotency key).
+- **Turning email on after a time without it:** every receipt and notice owed since then goes out at once
+  (a refunded payment gets no receipt, and an ended subscription no reminder). If the backlog is too old to
+  be useful, decide with the owner whether to mark it handled before starting the worker with the SNDR
+  variables — this is final, those emails are then never sent:
+  `UPDATE outbox_events SET status = 'PUBLISHED', published_at = now() WHERE status = 'PENDING' AND
+  event_type = 'notification.email.requested' AND created_at < '<date>';`
 - **A code is locked out:** five wrong guesses burn it; the student asks for a new one (one a minute, five an
   hour). There is nothing to unlock and no way to read a code: only its hash is stored.
 - **Rotating `OTP_SECRET`:** codes in flight stop working (ten minutes at most); nothing else changes.

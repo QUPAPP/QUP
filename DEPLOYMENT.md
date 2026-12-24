@@ -48,6 +48,8 @@ connected to (https://app.cranl.com/dashboard/github). A push to that branch red
 `node dist/worker.js` (`pnpm --filter @qup/api worker`), with the same environment as qup-backend
 (including the SNDR and Stream variables) and no port. Without it events accumulate (nothing is lost),
 the learning metrics stop updating, **and no receipt, refund notice or password-changed email is sent**.
+Without the SNDR variables it runs, says at start that email is off, and leaves those emails waiting in the
+outbox until it is given them (RUNBOOK.md §5).
 One-time codes do not need it: they are sent during the request. Adding it on CranL is a separate,
 explicit deployment step.
 
@@ -107,6 +109,11 @@ once DNS resolves.
    `pnpm build && pnpm admin:create --email <admin email>` (apps/api/README.md). To target
    production, set `$env:DATABASE_URL` (PowerShell) to `qup-db-prod`'s TLS URL for that session
    only: a variable already in the environment wins over the repository's `.env`.
+   - Use an address nobody has signed up with. An account that already exists is promoted, keeping its
+     password and signed out everywhere, only if its email is verified: anyone can register an address
+     that is not theirs and wait. Otherwise the command refuses. Verify the email first, or, if you are
+     sure whose account it is, add `--promote-existing`. A phone number is never verified, so promoting
+     by `--phone` always needs it.
 2. **Stream keys** — in CranL, on **qup-backend** (not qup-web), set `STREAM_API_KEY` (the
    `x-api-key` value: base64 of `api-key:api-secret`) and `STREAM_WEBHOOK_SECRET`. Set both or
    neither: the API refuses to start with one. Without them every checkout answers 503

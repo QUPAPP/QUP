@@ -86,13 +86,16 @@ Assumptions: OPEN_QUESTIONS.md #19a.
     publish flow. Nothing generated reaches students unreviewed.
   - Up to 15 existing stems in the exam are sent as "avoid" examples.
   - Grounding rejects duplicate option keys and duplicate option texts.
-- **`explain_mistake` (`mistake-v1`):** explains a student's wrong answer.
+- **`explain_mistake` (`mistake-v2` since 2026-12-24):** explains a student's wrong answer.
   - It is grounded on the approved answer and explanation, and rejected if it names another
     answer (`ANSWER_MISMATCH`).
+  - The question's reading passage goes into `<passage>` as escaped data. The model cannot hear a
+    recording: it is told to rely on the approved explanation and never guess the audio.
   - It returns a typed `errorType` (Error Classification below), an explanation and a tip. The
     error type is shown as a hint only; mastery never reads it.
   - Endpoint: `POST /exams/:examId/mistakes/:questionVersionId/ai-explanation`. It is only
-    available for a question the student actually answered wrongly.
+    available for a question the student actually answered wrongly, in training or in a finished
+    mock exam.
   - The answer is cached per mistake (the latest successful run since that answer), and each
     student is capped at 30 runs a day.
   - **For subscribers of the exam only** (#18, decided 2026-11-17), whenever a provider is
@@ -116,7 +119,8 @@ Assumptions: OPEN_QUESTIONS.md #19a.
 - **Knowledge Library** (`ai_knowledge_items`, `ai_knowledge_chunks`, migration 0020): admins
   (`ai.manage`) add entries per exam, optionally per skill, at `/admin/ai/knowledge`.
   - `EXAMPLE`: model questions or a whole model exam. Generation imitates their style.
-  - `REFERENCE`: summaries and explanations. The study chat answers from them.
+  - `REFERENCE`: summaries and explanations. The study chat answers from them, and from nothing
+    else in the library: an `EXAMPLE` may hold live questions with their answers.
   - Each entry is cut into passages of up to 1,200 characters, keeping blank-line paragraphs
     together. Adding and archiving are audited (`ai.knowledge.add`, `ai.knowledge.archive`).
     Archived entries are never retrieved.
@@ -154,7 +158,10 @@ the exam only.
 - **Platform rules (setting `ai.studyChat.rules`, admin settings page):**
   - At most 20 rules of 300 characters each.
   - The model is told these can only narrow the fixed rules.
-- **Grounding:** up to 4 library passages that match the message. When nothing matches, no
+- **When it is open:** the exam must be ACTIVE. The chat closes while the student sits a timed mock
+  exam of any exam, until it is handed in or its clock runs out. It stays open during diagnostics
+  (OPEN_QUESTIONS.md #19e).
+- **Grounding:** up to 4 `REFERENCE` passages that match the message. When nothing matches, no
   passages are sent. The response lists the titles of the entries used (`sources`).
 - **Conversation:**
   - The conversation is stored per student and exam (`ai_chat_messages`). The model sees the

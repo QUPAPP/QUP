@@ -121,6 +121,7 @@ Implemented (permission `taxonomy.manage`, currently ADMIN only — OPEN_QUESTIO
 
 ```text
 GET  /admin/taxonomy-versions/:id/tree
+POST /admin/taxonomy-versions/:id/outline
 POST /admin/domains
 POST /admin/skills
 POST /admin/subskills
@@ -135,6 +136,10 @@ POST /admin/nodes/:type/:id/archive
 Implemented:
 - All structural changes require a `DRAFT` version; otherwise `422 TAXONOMY_VERSION_NOT_DRAFT`
   (OPEN_QUESTIONS.md #16b). The database enforces the same rule (migration `0005`).
+- `outline` adds a prepared taxonomy in one go: `{ domains: [{ code, name, description?, weight?, skills:
+  [{ code, name, description?, weight?, masteryThreshold?, priorityWeight?, minCoverage? }] }] }`, up to 50
+  domains of 1–200 skills each, in display order → `201 { domains, skills }`, the version's totals.
+  All or nothing: one repeated code (`409 TAXONOMY_CODE_TAKEN`) writes nothing.
 - Weights: `(0, 99.9999]`, 4 decimals. Mastery threshold: `(0, 1]`, 3 decimals; `null` clears it.
   Values with more precision are rejected (`VALIDATION_FAILED`), never rounded.
 - Prerequisites: `204`; re-adding updates the importance weight. A cycle or self-reference returns
@@ -183,8 +188,14 @@ PUT  /admin/question-versions/:id     replace the whole content of a DRAFT
   `TAXONOMY_VERSION_MISSING`, `DATABASE_RULE` (a database check fired as the backstop).
 - Publishing needs a published taxonomy (`TAXONOMY_NOT_PUBLISHED`) and archives the question's
   previous live version. One version in progress per question (`409 QUESTION_VERSION_IN_PROGRESS`).
-- `GET /admin/questions?status=&taxonomyVersionId=&limit=&offset=` lists each question once, by its
-  newest version: `{ items, page: { limit, offset, total } }`, `limit` ≤ 100.
+- `GET /admin/questions?status=&taxonomyVersionId=&skillId=&search=&order=&limit=&offset=` lists each
+  question once, by its newest version: `{ items, page: { limit, offset, total } }`, `limit` ≤ 100.
+  `skillId` is the PRIMARY skill, itself or through a subskill. `search` is part of the code or of the
+  stem's text, taken literally. `order`: `NEWEST` (default) or `CODE`, which keeps a file's questions together.
+- `POST /admin/question-versions/bulk/submit-review` (`questions.create`) and `…/bulk/publish`
+  (`questions.publish`): `{ versionIds: [1–100] }` → `{ results: [{ versionId, error }] }`. Each version is
+  checked and audited as if alone; `error` is null or the code that refused it. There is **no bulk
+  approval**: a person approves one question at a time (PRD §11).
   Each item's `latestVersion.stemPreview` is one line of plain text: text blocks joined by a space,
   math as `[…]`, cut to 140 characters with `…`.
 - Publish and archive are audited. Admin responses include the answer key; students will only
@@ -297,7 +308,7 @@ GET  /admin/imports/:id                            batch + suggestedMapping
 GET  /admin/imports/:id/items?status&limit&offset  rows in file order
 POST /admin/imports/:id/process                    { taxonomyVersionId, mapping } → batch (READY_FOR_REVIEW)
 POST /admin/import-items/:id/resolve               { action: "SKIP" | "INCLUDE" } → item
-POST /admin/imports/:id/create-drafts              → batch (COMPLETED | PARTIALLY_FAILED)
+POST /admin/imports/:id/create-drafts              → batch + remainingDrafts; repeat until it is 0
 ```
 
 - Files: `.csv`, `.tsv` (UTF-8, BOM allowed, RFC 4180 quoting), `.json` (array of flat objects), `.xlsx`
@@ -311,12 +322,17 @@ POST /admin/imports/:id/create-drafts              → batch (COMPLETED | PARTIA
   createdAt, completedAt, suggestedMapping? }`; `totals: { detected, valid, invalid, duplicate,
   imported, skipped, errors: { CODE: rows } }`.
 - `mapping`: `{ stem, options: [2–6 columns], correctAnswer, skill, subskill?, questionType?,
-  explanation?, difficulty?, source? }` — column names of the file (`422 IMPORT_MAPPING_INVALID`,
+  explanation?, difficulty?, source?, code?, passage?, image?, imageAlt? }` — column names of the file (`422 IMPORT_MAPPING_INVALID`,
   `details.fields`). The version must exist and not be archived (`404 TAXONOMY_VERSION_NOT_FOUND`).
 - Row codes: `STEM_MISSING, OPTIONS_TOO_FEW, CORRECT_ANSWER_MISSING, CORRECT_ANSWER_UNKNOWN,
-  QUESTION_TYPE_UNKNOWN, SKILL_UNKNOWN, SUBSKILL_UNKNOWN, DIFFICULTY_INVALID`, the question bank's
+  CORRECT_ANSWER_AMBIGUOUS, QUESTION_TYPE_UNKNOWN, SKILL_UNKNOWN, SKILL_AMBIGUOUS, SUBSKILL_UNKNOWN,
+  SUBSKILL_AMBIGUOUS, DIFFICULTY_INVALID, CODE_INVALID, IMAGE_REFERENCE_INVALID, IMAGE_ALT_MISSING,
+  IMAGE_NOT_UPLOADED, DUPLICATE_CODE_IN_BANK, DUPLICATE_CODE_IN_FILE`, the question bank's
   content rules (`OPTION_COUNT, CORRECT_ANSWER_COUNT, …`), `DUPLICATE_IN_BANK` (with
   `duplicateOfQuestionId`), `DUPLICATE_IN_FILE`, and after creation `DRAFT_REJECTED`.
+- `code` becomes the question's stable code; a taken one can never be INCLUDEd. `passage`: rows with the
+  same text share one passage. `image`: the SHA-256 (or id) of an image already uploaded to
+  `/admin/question-assets`. How answers, skills and difficulty are read: QUESTION_BANK_IMPORT.md.
 - Item: `{ id, sourceLocator ("row N"), status, errors, duplicateOfQuestionId, resultingQuestionVersionId,
   cells, question }`. Resolve: `SKIP` any row not imported; `INCLUDE` a duplicate (human
   confirmation) or undo a skip; anything else `409 IMPORT_ITEM_NOT_RESOLVABLE`.
@@ -370,8 +386,8 @@ Implemented (mini diagnostic — the first vertical slice):
 ```text
 GET  /assessments?examId=&status=&limit=20&offset=0 caller-owned history, newest first
 POST /exams/:examId/assessments/mini-diagnostic   201 new · 200 resumed (open session returned)
-GET  /assessments/:sessionId                      status + progress
-POST /assessments/:sessionId/start                CREATED → IN_PROGRESS
+GET  /assessments/:sessionId                      status + progress + serverTime
+POST /assessments/:sessionId/start                CREATED → IN_PROGRESS; same body as the GET
 GET  /assessments/:sessionId/current-item         next unanswered item, redacted; item null when done
 POST /assessments/:sessionId/items/:itemId/answer { answer: { optionKey } | { optionKeys: [] } }
 POST /assessments/:sessionId/items/:itemId/skip   recorded, no mastery evidence
@@ -383,6 +399,8 @@ GET  /assessments/:sessionId/result               preliminary result (below)
   asking again after completing it is `409 MINI_DIAGNOSTIC_ALREADY_COMPLETED` with
   `details: { sessionId }` — the caller's own finished session, so a client can show its result.
 - Another student's session is reported as `404 ASSESSMENT_NOT_FOUND` (no IDOR).
+- `GET /assessments/:id` and `POST /assessments/:id/start` return `serverTime`: the server's now, an
+  ISO 8601 UTC string, on every session type. It is the clock `deadline` is measured on (Mock exam).
 - Answer and skip require `Idempotency-Key` (UUID). A retry with the same key returns the original
   result and records nothing new; the same key for another item is `IDEMPOTENCY_KEY_REUSED`; a
   second answer to a finalized item is `409 ASSESSMENT_ITEM_ALREADY_ANSWERED`.
@@ -518,6 +536,13 @@ session is completed.
   "kind": "PRELIMINARY",
   "score": { "correct": 15, "total": 20, "percentage": 75 },
   "level": { "code": "GOOD", "label": "جيد" },
+  "levels": [
+    { "code": "NEEDS_FOUNDATION", "label": "يحتاج تأسيس" },
+    { "code": "BEGINNER", "label": "مبتدئ" },
+    { "code": "INTERMEDIATE", "label": "متوسط" },
+    { "code": "GOOD", "label": "جيد" },
+    { "code": "ADVANCED", "label": "متقدم" }
+  ],
   "strengths": [
     { "skill": "الاستيعاب القرائي", "rating": { "code": "VERY_GOOD", "label": "جيد جدًا" } }
   ],
@@ -533,6 +558,8 @@ session is completed.
 - `level.code`: `NEEDS_FOUNDATION | BEGINNER | INTERMEDIATE | GOOD | ADVANCED` — a *diagnostic level*
   derived from `score.percentage`, never a predicted exam score. Band limits are configuration
   (defaults in OPEN_QUESTIONS.md #10c).
+- `levels`: the five diagnostic levels in ascending order, each `{ code, label }` like `level`, so a
+  client can draw the student's place on the scale. Labels only: the band limits are not returned.
 - `percentage` = correct ÷ all questions of the diagnostic, rounded; a skipped question is not correct.
 - At most **2** strengths (best first) and **3** weaknesses (most in need of training first), taken
   only from skills the student actually answered a question on. Fewer when fewer were measured;
@@ -553,6 +580,8 @@ one at a time; every other session route applies (`/assessments/:id`, `start`, `
 `answer`, `skip`, `complete`).
 
 - Paid: `403 TRAINING_REQUIRES_ACCESS`. Nothing trainable with questions left: `422 NOTHING_TO_TRAIN`.
+  Once access ends mid-session, `current-item`, `answer` and `skip` return that `403` too, even for
+  the question already shown. `complete` still ends the session. A retry of a stored answer is replayed.
   Inactive exam: `404 EXAM_NOT_AVAILABLE`. One open training session per exam; any number over time.
 - `current-item` returns the unanswered item, or chooses the next one (ADAPTIVE_ENGINE.md §15–§20:
   target skill by gap priority, difficulty near the student's mastery, best-scored unseen question,
@@ -592,7 +621,8 @@ GET  /assessments/:sessionId/mock-result       the finished exam reviewed
 - The questions follow the full-diagnostic blueprint at `MOCK_EXAM_DEFAULTS.questionCount`. Questions
   the student has seen before may return.
 - One clock: `GET /assessments/:id` and `POST /assessments/:id/start` include
-  `deadline` (ISO).
+  `deadline` (ISO) and `serverTime` (ISO). A client counts down from `serverTime`, never from the
+  device's clock.
   - After the deadline, `current-item` returns `item: null` and the session is completed.
   - An answer submitted after the deadline gets `409 MOCK_EXAM_TIME_UP`.
 - No feedback while it runs: `result.isCorrect` is `null` and there is no `review`.
@@ -645,8 +675,8 @@ progress are served together by the dashboard. لا تعرض alpha/beta للطا
 ```
 
 - `nextStep.type`, first match (OPEN_QUESTIONS.md #12f): `RESUME_SESSION { sessionId, sessionType }`
-  for any unfinished session → without access `START_MINI_DIAGNOSTIC` / `SUBSCRIBE` →
-  `START_FULL_DIAGNOSTIC` → `REASSESS { skillId, skillName }` → `START_FULL_REASSESSMENT` (the
+  for the newest unfinished session (a training session only while access lasts) → without access
+  `START_MINI_DIAGNOSTIC` / `SUBSCRIBE` → `START_FULL_DIAGNOSTIC` → `REASSESS { skillId, skillName }` → `START_FULL_REASSESSMENT` (the
   re-diagnostic's status is `ELIGIBLE`) → `TRAIN { skillName | null }` → `ALL_MASTERED`.
 - `standing` is `null` without access (PRD §7). Strengths: up to 2 measured non-gap skills, mastered
   first; gaps: up to 3 by severity; improvements: up to 3 nodes whose mastery rose most over the last
@@ -754,6 +784,7 @@ GET   /admin/students/lookup?identifier=  exact email or E.164 phone → { stude
 - Full refund at Stream ⇒ payment REFUNDED, all its entitlements REVOKED. Partial refund ⇒ logged,
   access kept.
 - Errors: `PLAN_NOT_AVAILABLE` (404), `ALREADY_ENTITLED` (409), `CHECKOUT_SUPERSEDED` (409),
+  `PAYMENT_SETTLED_BY_ANOTHER_PROVIDER_PAYMENT` (409, manual reconciliation of a payment already matched),
   `IDEMPOTENCY_KEY_REUSED` (422), `PLAN_NOT_SELLABLE` (422), `INVALID_PLAN_TRANSITION` (422),
   `PLAN_FIELDS_LOCKED` (422, `details.fields`), `PLAN_CONTENT_INVALID` (422, `details.problems`),
   `EXAM_NOT_FOUND` (404, also for an archived exam on a plan),
@@ -906,12 +937,14 @@ POST /exams/:examId/mistakes/:questionVersionId/ai-explanation    student
   - Returns `201 { question: { questionId, versionId } }`: a new draft for the normal review flow.
   - Fails with `404 AI_NODE_NOT_FOUND` when the node is not an active skill or subskill.
 - `ai-features`: `{ mistakeExplanations: boolean }` (extended in V1.2 below).
-- `ai-explanation`: `{ explanation: { errorType, explanation, tip, cached } }`.
+- `ai-explanation`: `{ explanation: { errorType, explanation, tip, cached } }`. For the latest wrong
+  answer in training or in a **completed** mock exam.
   - `errorType` is one of CONCEPTUAL_ERROR, CALCULATION_ERROR, MISREAD_QUESTION, PREREQUISITE_GAP
     or UNKNOWN.
   - Errors:
     - `503 AI_STUDENT_EXPLANATIONS_OFF`;
-    - `404 MISTAKE_NOT_FOUND` when the caller never answered that question wrongly;
+    - `404 MISTAKE_NOT_FOUND` when the caller has no such wrong answer. A running mock exam, a
+      diagnostic and a reassessment do not count: their answer key has not been shown;
     - `422 AI_DAILY_LIMIT_REACHED` after 30 runs in a day.
     - `403 AI_REQUIRES_SUBSCRIPTION` without an entitlement in force for the exam (V1.2).
 
@@ -951,6 +984,8 @@ DELETE /exams/:examId/ai-chat                         student
   - Errors:
     - `403 AI_FREE_LIMIT_REACHED` when the free trial is used up;
     - `503 AI_STUDY_CHAT_OFF`;
+    - `404 EXAM_NOT_AVAILABLE` when the exam does not exist or is not ACTIVE;
+    - `422 AI_CHAT_CLOSED_DURING_EXAM` while the caller sits a timed mock exam of any exam;
     - `422 AI_CHAT_LIMIT_REACHED` after 40 messages in a day;
     - the usual `503 AI_*` provider errors. Nothing is saved when the model fails.
 - `DELETE ai-chat` returns `204` and deletes the conversation. The daily count stays.

@@ -146,6 +146,21 @@ When AI is used:
 - Not yet: DOCX/PDF/images and AI structuring, fuzzy/embedding duplicates, mapping templates,
   in-place row corrections.
 
+## Large files (structured-v2, 2026-12-24)
+
+- New columns: question code, reading passage, image (by SHA-256) and its description. Rows with the
+  same passage text share one passage; upload the images first, on the import's own screen.
+- Skill: by code first. A name shared by several skills is an error (`SKILL_AMBIGUOUS`), not a guess.
+- Answer: a column holding only option letters is read as letters. In a mixed column a value that fits
+  two options is an error (`CORRECT_ANSWER_AMBIGUOUS`).
+- Difficulty: سهل 0.25، متوسط 0.5، صعب 0.75، متقدم 0.9; below 1 as is; 10–100 a percentage. 1–9 is
+  refused, because a level's scale is unknown.
+- Drafts are created 100 per request and resume after an interruption without repeating a question.
+- The path for a whole bank: taxonomy file → publish the version → question file → drafts → submit all
+  → review one by one (`/admin/questions/review`) → publish all approved.
+- `scripts/prepare-question-bank.py` turns the QUP_10000 package into those files. Its output holds
+  answer keys and stays outside the repository.
+
 ## Provenance
 
 Store:
