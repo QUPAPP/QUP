@@ -14,9 +14,12 @@ import {
   type QuestionStore,
   type QuestionSummary,
   type QuestionVersionDetail,
-  type ReviewDecision,
 } from "../domain/ports.js";
-import { assetReferences, type DraftContent } from "../domain/question-content.js";
+import {
+  assetReferences,
+  type DraftContent,
+  type QuestionVersionStatus,
+} from "../domain/question-content.js";
 import {
   InvalidQuestionTransition,
   QuestionArchived,
@@ -29,10 +32,13 @@ import { PassagesService } from "./passages.service.js";
 import { QuestionAssetsService } from "./question-assets.service.js";
 
 const STABLE_CODE_RANDOM_BYTES = 6;
-/** Versions moved at the same time by a bulk action; most database connections stay free. */
+/** Versions published at the same time by a bulk action; most database connections stay free. */
 const BULK_AT_ONCE = 5;
 
-/** What a bulk action did with one version: `error` is null when it moved, else why it did not. */
+/** Publishing has one step: whatever is not published or archived yet can be published. */
+const PUBLISHABLE_FROM: readonly QuestionVersionStatus[] = ["DRAFT", "UNDER_REVIEW", "APPROVED"];
+
+/** What a bulk action did with one version: `error` is null when it worked, else why it did not. */
 export interface BulkOutcome {
   versionId: string;
   error: string | null;
@@ -41,9 +47,8 @@ export interface BulkOutcome {
 /**
  * Question bank workflow (WORKFLOWS.md §7, PRD §10–11):
  *
- *   create draft → edit → submit for review → review (approve / send back)
- *   → publish (ADMIN) → … → archive
- *   published edit: new version draft → review → publish (previous archived)
+ *   create draft → edit → approve and publish (ADMIN) → … → archive
+ *   published edit: new version draft → approve and publish (previous archived)
  *
  * Each step checks the version's status to give a clear error; the database
  * enforces the same lifecycle (migration 0007) as the backstop.
@@ -101,39 +106,13 @@ export class QuestionsService {
     return this.getVersion(versionId);
   }
 
-  async submitForReview(versionId: string): Promise<void> {
-    const version = await this.getVersion(versionId);
-    if (version.status !== "DRAFT") {
-      throw new InvalidQuestionTransition("submit for review", version.status);
-    }
-    assertPublishable(version);
-    await this.store.transition(versionId, "DRAFT", "UNDER_REVIEW");
-  }
-
   /**
-   * APPROVED moves the version on; REJECTED and CHANGES_REQUESTED send it back
-   * to DRAFT. The decision is recorded either way (content_reviews).
+   * Approves and publishes in one step (OPEN_QUESTIONS.md #16k): the version is
+   * live as soon as this returns, and the actor is recorded as its approver.
    */
-  async review(
-    versionId: string,
-    decision: ReviewDecision,
-    notes: string | null,
-    actor: ActorContext,
-  ): Promise<void> {
-    const version = await this.getVersion(versionId);
-    if (version.status !== "UNDER_REVIEW") {
-      throw new InvalidQuestionTransition("review", version.status);
-    }
-    await this.store.recordReview(
-      versionId,
-      { reviewerId: actor.userId, decision, notes },
-      decision === "APPROVED" ? "APPROVED" : "DRAFT",
-    );
-  }
-
   async publish(versionId: string, actor: ActorContext): Promise<void> {
     const version = await this.getVersion(versionId);
-    if (version.status !== "APPROVED") {
+    if (!PUBLISHABLE_FROM.includes(version.status)) {
       throw new InvalidQuestionTransition("publish", version.status);
     }
     const question = await this.get(version.questionId);
@@ -146,15 +125,7 @@ export class QuestionsService {
     await this.store.publish(version, actor);
   }
 
-  /**
-   * Submitting and publishing are mechanical, so they may be done for many
-   * versions at once, each checked as if alone. Approval is a person's
-   * judgement of one question (PRD §11) and has no bulk form.
-   */
-  submitManyForReview(versionIds: readonly string[]): Promise<BulkOutcome[]> {
-    return eachVersion(versionIds, (id) => this.submitForReview(id));
-  }
-
+  /** Publishes many versions, each checked, recorded and audited as if alone. */
   publishMany(versionIds: readonly string[], actor: ActorContext): Promise<BulkOutcome[]> {
     return eachVersion(versionIds, (id) => this.publish(id, actor));
   }

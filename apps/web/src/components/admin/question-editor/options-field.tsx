@@ -104,7 +104,7 @@ export function OptionsField({
         onClick={() =>
           append({
             key: optionKey(fields.length),
-            content: [{ type: "text", value: "" }],
+            content: [{ type: "text", value: "", assetId: "" }],
             isCorrect: false,
           })
         }

@@ -95,7 +95,7 @@ describe("labels", () => {
   });
 
   it("puts an explanation draft in one text block", () => {
-    expect(explanationBlocks("  شرح  ")).toEqual([{ type: "text", value: "شرح" }]);
+    expect(explanationBlocks("  شرح  ")).toEqual([{ type: "text", value: "شرح", assetId: "" }]);
   });
 
   it("explains each AI error code in Arabic", () => {

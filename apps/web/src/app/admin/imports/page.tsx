@@ -38,7 +38,7 @@ function Imports({ userId }: { userId: string }) {
     <main id="main-content" className="page stack stack--loose">
       <PageHeading
         title="استيراد الأسئلة"
-        description="ارفع ملفًا منظمًا (CSV أو TSV أو JSON أو Excel)، واربط أعمدته، وراجع الصفوف، ثم أنشئ منها مسودات تمر بالمراجعة المعتادة. لا يُنشر شيء تلقائيًا."
+        description="ارفع ملفًا منظمًا (CSV أو TSV أو JSON أو Excel)، واربط أعمدته، وراجع الصفوف، ثم أنشئ منها مسودات وانشرها من بنك الأسئلة. لا يُنشر شيء تلقائيًا."
       />
       <UploadForm userId={userId} />
 

@@ -8,8 +8,8 @@ const LABELS: Record<Status, string> = {
   ACTIVE: "نشط",
   PUBLISHED: "منشور",
   ARCHIVED: "مؤرشف",
-  UNDER_REVIEW: "قيد المراجعة",
-  APPROVED: "معتمد",
+  UNDER_REVIEW: "بانتظار النشر",
+  APPROVED: "بانتظار النشر",
 };
 
 /** The status in words; colour only repeats it. */

@@ -28,17 +28,14 @@ import {
   draftContentBody,
   type ListQuestionsQuery,
   listQuestionsQuery,
-  type ReviewBody,
-  reviewBody,
   toDraftContent,
 } from "./questions.dto.js";
 import { toQuestionListItemView, toQuestionView, toVersionDetailView } from "./questions.views.js";
 
 /**
  * API_CONTRACTS.md "Questions". Permissions (OPEN_QUESTIONS.md #14, decided):
- *   questions.create  — read, author, submit for review   (CONTENT_MANAGER, ADMIN)
- *   questions.review  — approve / send back                (CONTENT_MANAGER, ADMIN)
- *   questions.publish — publish, archive                   (ADMIN only)
+ *   questions.create  — read, author                     (CONTENT_MANAGER, ADMIN)
+ *   questions.publish — approve and publish, archive     (ADMIN only)
  *
  * The class-level permission is a floor: a route added later without its own
  * decorator is still closed to students. Method-level decorators override it
@@ -106,21 +103,12 @@ export class AdminQuestionsController {
     await this.questions.archive(questionId, actorFrom(request));
   }
 
-  @Post("question-versions/bulk/submit-review")
-  @RequirePermissions(Permission.QuestionsCreate)
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: "DRAFT → UNDER_REVIEW for up to 100 versions. Each answers with its error or null.",
-  })
-  async submitManyForReview(@Body(new ZodValidationPipe(bulkVersionsBody)) body: BulkVersionsBody) {
-    return { results: await this.questions.submitManyForReview(body.versionIds) };
-  }
-
   @Post("question-versions/bulk/publish")
   @RequirePermissions(Permission.QuestionsPublish)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: "APPROVED → PUBLISHED for up to 100 versions (ADMIN). Each is audited.",
+    summary:
+      "Approve and publish up to 100 versions (ADMIN). Each answers with its error or null, and is audited.",
   })
   async publishMany(
     @Body(new ZodValidationPipe(bulkVersionsBody)) body: BulkVersionsBody,
@@ -146,35 +134,12 @@ export class AdminQuestionsController {
     return toVersionDetailView(await this.questions.updateDraft(versionId, toDraftContent(body)));
   }
 
-  @Post("question-versions/:id/submit-review")
-  @RequirePermissions(Permission.QuestionsCreate)
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: "DRAFT → UNDER_REVIEW. Requires a valid answer key and mapping." })
-  async submitForReview(
-    @Param("id", new ZodValidationPipe(uuidParam)) versionId: string,
-  ): Promise<void> {
-    await this.questions.submitForReview(versionId);
-  }
-
-  @Post("question-versions/:id/reviews")
-  @RequirePermissions(Permission.QuestionsReview)
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({
-    summary: "Approve (→ APPROVED) or send back (→ DRAFT). Notes required when sending back.",
-  })
-  async review(
-    @Param("id", new ZodValidationPipe(uuidParam)) versionId: string,
-    @Body(new ZodValidationPipe(reviewBody)) body: ReviewBody,
-    @Req() request: FastifyRequest,
-  ): Promise<void> {
-    await this.questions.review(versionId, body.decision, body.notes ?? null, actorFrom(request));
-  }
-
   @Post("question-versions/:id/publish")
   @RequirePermissions(Permission.QuestionsPublish)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
-    summary: "APPROVED → PUBLISHED (ADMIN). The question's previous live version is archived.",
+    summary:
+      "Approve and publish a draft in one step (ADMIN). The question's previous live version is archived.",
   })
   async publish(
     @Param("id", new ZodValidationPipe(uuidParam)) versionId: string,

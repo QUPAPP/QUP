@@ -15,6 +15,7 @@ export function ConfirmAction({
   onConfirm,
   pending,
   danger = false,
+  primary = false,
 }: {
   label: string;
   description: string;
@@ -22,6 +23,8 @@ export function ConfirmAction({
   onConfirm: () => void;
   pending: boolean;
   danger?: boolean;
+  /** The main thing to do on this screen, so the button stands out. */
+  primary?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const descriptionId = useId();
@@ -42,7 +45,7 @@ export function ConfirmAction({
     return (
       <button
         type="button"
-        className={`btn btn--small ${danger ? "btn--danger" : "btn--ghost"}`}
+        className={`btn ${primary ? "" : `btn--small ${danger ? "btn--danger" : "btn--ghost"}`}`}
         onClick={() => setOpen(true)}
       >
         {label}

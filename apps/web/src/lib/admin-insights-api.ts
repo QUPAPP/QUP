@@ -24,7 +24,7 @@ export interface LearningMetrics {
 
 export interface ContentMetrics {
   questions: Record<string, number>;
-  reviewBacklog: number;
+  unpublished: number;
   thinSkills: { examName: string; skillName: string; published: number }[];
 }
 

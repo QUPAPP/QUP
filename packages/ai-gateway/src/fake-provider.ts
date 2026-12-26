@@ -65,7 +65,7 @@ function draftExplanation(input: ExplanationDraftInput, wrong: boolean) {
     .join(" و");
   return {
     correctOptionKeys: wrong ? [wrongKey] : keys,
-    explanation: `${LABEL}: الإجابة الصحيحة ${answers}. اكتب الشرح الحقيقي قبل إرسال السؤال للمراجعة.`,
+    explanation: `${LABEL}: الإجابة الصحيحة ${answers}. اكتب الشرح الحقيقي قبل نشر السؤال.`,
   };
 }
 
@@ -89,7 +89,7 @@ function draftQuestion(input: QuestionDraftInput, wrong: boolean) {
       text: wrong ? text(1) : text(n),
     })),
     correctOptionKey: "A",
-    explanation: `${LABEL}: الخيار الأول هو الصحيح. اكتب الشرح الحقيقي قبل المراجعة.`,
+    explanation: `${LABEL}: الخيار الأول هو الصحيح. اكتب الشرح الحقيقي قبل النشر.`,
   };
 }
 

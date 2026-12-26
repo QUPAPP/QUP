@@ -351,14 +351,14 @@ function CreateDrafts({ batch, onDone }: { batch: ImportBatch; onDone: () => Pro
       {ready > 0 ? (
         <ConfirmAction
           label={`إنشاء ${ready} مسودة`}
-          description="تُنشأ مسودة لكل صف جاهز، مع ذكر الملف ورقم الصف مصدرًا. المسودات تمر بالمراجعة المعتادة قبل أي نشر."
+          description="تُنشأ مسودة لكل صف جاهز، مع ذكر الملف ورقم الصف مصدرًا. بعدها انشرها من بنك الأسئلة، دفعة واحدة أو سؤالًا سؤالًا."
           pending={create.isPending}
           onConfirm={() => create.mutate()}
         />
       ) : (
         <p className="small muted">
           {(batch.totals?.imported ?? 0) > 0
-            ? "أُنشئت المسودات. تجدها في بنك الأسئلة بحالة مسودة."
+            ? "أُنشئت المسودات. انشرها من بنك الأسئلة، دفعة واحدة أو سؤالًا سؤالًا."
             : "لا توجد صفوف جاهزة بعد."}
         </p>
       )}

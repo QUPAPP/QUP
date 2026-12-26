@@ -44,7 +44,7 @@ type EditorProps = {
 
 /**
  * Creates a question or edits a DRAFT version. Saving an unfinished draft is
- * allowed; what a version needs before review is checked by the API on submit.
+ * allowed; what a version needs is checked by the API when it is published.
  */
 export function QuestionEditor(props: EditorProps) {
   const { userId, onSaved, onStale, onDirtyChange } = props;

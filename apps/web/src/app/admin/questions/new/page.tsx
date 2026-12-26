@@ -21,7 +21,7 @@ export default function NewQuestionPage() {
           </Link>
           <PageHeading
             title="سؤال جديد"
-            description="يُحفظ السؤال مسودة. أرسله للمراجعة حين يكتمل، ثم يُنشر بعد اعتماده."
+            description="يُحفظ السؤال مسودة، ثم يُنشر للطلاب بضغطة «اعتماد ونشر»."
           />
           <section className="card">
             <QuestionEditor

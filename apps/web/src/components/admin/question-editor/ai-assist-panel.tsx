@@ -63,8 +63,7 @@ export function AiAssistPanel(props: AiAssistPanelProps) {
     <section className="stack ai-assist" aria-labelledby="qe-ai">
       <h3 id="qe-ai">مساعدة الذكاء الاصطناعي</h3>
       <p className="small muted">
-        اقتراحات تُبنى على آخر نسخة محفوظة من السؤال. التطبيق يملأ النموذج فقط؛ راجع النص ثم احفظ،
-        وتمرّ النسخة بالمراجعة كالمعتاد.
+        اقتراحات تُبنى على آخر نسخة محفوظة من السؤال. التطبيق يملأ النموذج فقط؛ راجع النص ثم احفظ.
       </p>
       {status.data.provider === "fake" ? (
         <p className="small muted">

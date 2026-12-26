@@ -139,11 +139,12 @@ Learning Node ذات confidence كافٍ وmastery أقل من threshold.
 ### Question Version
 ```text
 DRAFT
-→ UNDER_REVIEW
-→ APPROVED
 → PUBLISHED
 → ARCHIVED
 ```
+«اعتماد ونشر» is one action for the user. The database still records the intermediate states
+`UNDER_REVIEW` and `APPROVED` (migration `0007`): publishing passes through them in one transaction and
+writes the approver to `content_reviews`, so no version is left between them.
 
 ### Assessment Session
 ```text

@@ -54,6 +54,17 @@ const version: QuestionVersion = {
 };
 
 describe("question form ↔ API body", () => {
+  // The editor registers every field of every block. One missing here made a saved form look
+  // changed for ever, which kept the publish button disabled.
+  it("starts with every field the editor registers", () => {
+    const form = formFromVersion(version);
+    const blocks = [form.stem, form.explanation, ...form.options.map((o) => o.content)].flat();
+    expect(blocks).toHaveLength(5);
+    for (const block of blocks) {
+      expect(Object.keys(block).sort()).toEqual(["assetId", "type", "value"]);
+    }
+  });
+
   it("round-trips a saved version's content", () => {
     expect(toDraftContentInput(formFromVersion(version))).toEqual({
       questionType: "SINGLE_CHOICE",
@@ -78,10 +89,10 @@ describe("question form ↔ API body", () => {
     const form = {
       ...formFromVersion(version),
       stem: [
-        { type: "text" as const, value: "سؤال" },
-        { type: "text" as const, value: "   " },
+        { type: "text" as const, value: "سؤال", assetId: "" },
+        { type: "text" as const, value: "   ", assetId: "" },
       ],
-      explanation: [{ type: "text" as const, value: "" }],
+      explanation: [{ type: "text" as const, value: "", assetId: "" }],
     };
     const body = toDraftContentInput(form);
     expect(body.stem).toEqual(text("سؤال"));
@@ -115,7 +126,7 @@ describe("question form schema", () => {
       ...valid(),
       options: Array.from({ length: 7 }, (_, index) => ({
         key: optionKey(index),
-        content: [{ type: "text" as const, value: "خيار" }],
+        content: [{ type: "text" as const, value: "خيار", assetId: "" }],
         isCorrect: index === 0,
       })),
     };
@@ -125,7 +136,7 @@ describe("question form schema", () => {
   it("requires a stem and a taxonomy version", () => {
     const empty = {
       ...valid(),
-      stem: [{ type: "text" as const, value: " " }],
+      stem: [{ type: "text" as const, value: " ", assetId: "" }],
       taxonomyVersionId: "",
     };
     const issues = questionFormSchema.safeParse(empty).error?.issues.map((i) => i.path[0]);

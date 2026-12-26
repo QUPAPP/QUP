@@ -4,7 +4,8 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import Link from "next/link";
 import { useId, useState } from "react";
 import { AdminGate } from "@/components/admin/admin-gate";
-import { BulkMove } from "@/components/admin/bulk-move";
+import { BulkPublish } from "@/components/admin/bulk-publish";
+import { InactiveExamsNotice } from "@/components/admin/inactive-exams-notice";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { TaxonomyFilter, type TaxonomyFilterValue } from "@/components/admin/taxonomy-filter";
 import { DirectedPhrase } from "@/components/directed-text";
@@ -14,12 +15,7 @@ import { PageHeading } from "@/components/page-heading";
 import { ErrorNotice, Loading } from "@/components/status";
 import type { Me } from "@/lib/api";
 import { ADMIN_PERMISSIONS, hasPermission } from "@/lib/permissions";
-import {
-  BULK_FROM,
-  type BulkAction,
-  listQuestions,
-  type QuestionVersionStatus,
-} from "@/lib/question-api";
+import { listQuestions, type QuestionVersionStatus } from "@/lib/question-api";
 import { QUESTION_TYPES } from "@/lib/question-form";
 
 const PAGE_SIZE = 20;
@@ -27,8 +23,6 @@ const PAGE_SIZE = 20;
 const STATUS_FILTERS: { value: QuestionVersionStatus | ""; label: string }[] = [
   { value: "", label: "كل الحالات" },
   { value: "DRAFT", label: "مسودة" },
-  { value: "UNDER_REVIEW", label: "قيد المراجعة" },
-  { value: "APPROVED", label: "معتمد" },
   { value: "PUBLISHED", label: "منشور" },
   { value: "ARCHIVED", label: "مؤرشف" },
 ];
@@ -41,15 +35,6 @@ export default function AdminQuestionsPage() {
       {(me) => <QuestionBank me={me} />}
     </AdminGate>
   );
-}
-
-/** The bulk action that fits the status on screen, for someone allowed to do it. */
-function bulkActionFor(status: QuestionVersionStatus | "", me: Me): BulkAction | null {
-  if (status === BULK_FROM["submit-review"]) return "submit-review";
-  if (status === BULK_FROM.publish && hasPermission(me, ADMIN_PERMISSIONS.questionsPublish)) {
-    return "publish";
-  }
-  return null;
 }
 
 function QuestionBank({ me }: { me: Me }) {
@@ -83,20 +68,16 @@ function QuestionBank({ me }: { me: Me }) {
     placeholderData: keepPreviousData,
   });
   const page = questions.data?.page;
-  const bulkAction = bulkActionFor(status, me);
+  const canPublish = hasPermission(me, ADMIN_PERMISSIONS.questionsPublish);
+  const showsUnpublished = status === "" || status === "DRAFT";
 
   return (
     <main id="main-content" className="page stack stack--loose">
       <PageHeading
         title="بنك الأسئلة"
-        description="اكتب السؤال، أرسله للمراجعة، ثم يُنشر بعد اعتماده. كل تعديل بعد النشر يكون في نسخة جديدة."
+        description="اعتمد السؤال فيُنشر للطلاب مباشرة، أو انشر كل الأسئلة دفعة واحدة. كل تعديل بعد النشر يكون في نسخة جديدة."
         action={
           <div className="row">
-            {hasPermission(me, ADMIN_PERMISSIONS.questionsReview) ? (
-              <Link href="/admin/questions/review" className="btn btn--ghost">
-                <Icon name="check" /> مراجعة متتابعة
-              </Link>
-            ) : null}
             <Link href="/admin/questions/generate" className="btn btn--ghost">
               <Icon name="spark" /> توليد بالذكاء الاصطناعي
             </Link>
@@ -106,6 +87,10 @@ function QuestionBank({ me }: { me: Me }) {
           </div>
         }
       />
+
+      {canPublish ? (
+        <InactiveExamsNotice userId={userId} taxonomyVersionId={taxonomy.taxonomyVersionId} />
+      ) : null}
 
       <section className="card stack" aria-labelledby={`${id}-heading`}>
         <h2 id={`${id}-heading`}>الأسئلة</h2>
@@ -167,6 +152,18 @@ function QuestionBank({ me }: { me: Me }) {
           </search>
         </div>
 
+        {canPublish && showsUnpublished ? (
+          <BulkPublish
+            key={JSON.stringify(filters)}
+            userId={userId}
+            filters={filters}
+            onDone={() => {
+              setOffset(0);
+              void queryClient.invalidateQueries({ queryKey: ["admin-questions", userId] });
+            }}
+          />
+        ) : null}
+
         {questions.isPending ? <Loading /> : null}
         {questions.isError ? (
           <ErrorNotice error={questions.error}>
@@ -181,18 +178,6 @@ function QuestionBank({ me }: { me: Me }) {
             description={
               filtered ? "لا توجد أسئلة تطابق هذه التصفية." : "ابدأ بإضافة أول سؤال إلى البنك."
             }
-          />
-        ) : null}
-        {bulkAction && page ? (
-          <BulkMove
-            key={`${bulkAction}-${JSON.stringify(filters)}`}
-            action={bulkAction}
-            filters={filters}
-            total={page.total}
-            onDone={() => {
-              setOffset(0);
-              void queryClient.invalidateQueries({ queryKey: ["admin-questions", userId] });
-            }}
           />
         ) : null}
         {questions.data && questions.data.items.length > 0 ? (

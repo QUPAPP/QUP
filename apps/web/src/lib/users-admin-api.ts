@@ -41,7 +41,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
 
 export const ROLE_HINTS: Record<RoleCode, string> = {
   STUDENT: "يتدرّب ويحل الاختبارات فقط.",
-  CONTENT_MANAGER: "يكتب الأسئلة ويراجعها، ولا ينشرها.",
+  CONTENT_MANAGER: "يكتب الأسئلة ويتابع بلاغات الطلاب، ولا ينشر.",
   ADMIN: "كل الصلاحيات، ومنها النشر وإدارة الحسابات.",
 };
 

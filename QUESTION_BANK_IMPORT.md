@@ -6,7 +6,7 @@
 - دعم عدة صيغ عبر adapters.
 - عدم نشر parsed/AI-generated content تلقائيًا.
 - حفظ provenance/version/history.
-- دعم preview, validation, partial failures, review.
+- دعم preview, validation, partial failures.
 
 ## Initial Supported Formats
 
@@ -74,7 +74,7 @@ Extract blocks
 → Schema validation
 → Taxonomy suggestions
 → Draft items
-→ Human review
+→ A person approves and publishes
 ```
 
 AI confidence is advisory only.
@@ -123,7 +123,7 @@ When AI is used:
 - no secrets in prompts.
 - structured output only.
 - schema validation.
-- human review.
+- drafts only: a person publishes.
 
 ## Versioning
 
@@ -156,8 +156,8 @@ When AI is used:
 - Difficulty: سهل 0.25، متوسط 0.5، صعب 0.75، متقدم 0.9; below 1 as is; 10–100 a percentage. 1–9 is
   refused, because a level's scale is unknown.
 - Drafts are created 100 per request and resume after an interruption without repeating a question.
-- The path for a whole bank: taxonomy file → publish the version → question file → drafts → submit all
-  → review one by one (`/admin/questions/review`) → publish all approved.
+- The path for a whole bank: taxonomy file → publish the version → question file → drafts → «اعتماد ونشر»
+  for one question or for all of them (`/admin/questions`) → activate the exam.
 - `scripts/prepare-question-bank.py` turns the QUP_10000 package into those files. Its output holds
   answer keys and stays outside the repository.
 

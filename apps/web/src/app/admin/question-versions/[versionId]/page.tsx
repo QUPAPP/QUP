@@ -5,11 +5,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { AdminGate } from "@/components/admin/admin-gate";
-import { ConfirmAction } from "@/components/admin/confirm-action";
+import { InactiveExamsNotice } from "@/components/admin/inactive-exams-notice";
 import { ContentErrorNotice } from "@/components/admin/question-editor/content-error";
 import { QuestionEditor } from "@/components/admin/question-editor/question-editor";
 import { QuestionPreview } from "@/components/admin/question-preview";
-import { ReviewPanel } from "@/components/admin/review-panel";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { useSingleFlight } from "@/components/admin/use-single-flight";
 import { Icon } from "@/components/icon";
@@ -24,7 +23,6 @@ import {
   getTaxonomyOutline,
   publishVersion,
   type QuestionVersion,
-  submitForReview,
 } from "@/lib/question-api";
 
 const DECISION_LABEL = {
@@ -103,13 +101,7 @@ function VersionDetails({
     if (isApiError(error, "QUESTION_VERSION_CHANGED")) refresh();
     if (isApiError(error, "INVALID_QUESTION_TRANSITION")) refresh();
   };
-  const sendSubmit = useSingleFlight(() => submitForReview(version.id));
   const sendPublish = useSingleFlight(() => publishVersion(version.id));
-  const submit = useMutation({
-    mutationFn: sendSubmit,
-    onSuccess: refresh,
-    onError: refreshIfStale,
-  });
   const publish = useMutation({
     mutationFn: sendPublish,
     onSuccess: refresh,
@@ -117,9 +109,10 @@ function VersionDetails({
   });
 
   const archived = question.data?.archivedAt != null;
-  const canReview = hasPermission(me, ADMIN_PERMISSIONS.questionsReview);
   const canPublish = hasPermission(me, ADMIN_PERMISSIONS.questionsPublish);
   const code = question.data?.stableCode;
+  const published = version.status === "PUBLISHED" && !archived;
+  const unpublished = !archived && version.status !== "PUBLISHED" && version.status !== "ARCHIVED";
 
   return (
     <main id="main-content" className="page stack stack--loose">
@@ -132,88 +125,69 @@ function VersionDetails({
         action={<StatusBadge status={archived ? "ARCHIVED" : version.status} />}
       />
 
-      {version.status === "DRAFT" && !archived ? (
-        <>
-          <section className="card stack" aria-labelledby="edit-heading">
-            <h2 id="edit-heading">تعديل المسودة</h2>
-            <QuestionEditor
-              mode="edit"
-              version={version}
-              userId={userId}
-              onSaved={refresh}
-              onStale={refresh}
-              onDirtyChange={setUnsaved}
-            />
-          </section>
-          <section className="card stack" aria-labelledby="submit-heading">
-            <h2 id="submit-heading">الإرسال للمراجعة</h2>
-            <p className="small muted">
-              بعد الإرسال يُقفل المحتوى حتى يراجعه أحد. إذا طُلبت تعديلات تعود مسودة.
-            </p>
-            {submit.isError ? <ContentErrorNotice error={submit.error} /> : null}
-            {unsaved ? (
-              <p className="notice" role="status">
-                احفظ التغييرات أولًا؛ يُرسل للمراجعة ما حُفظ فقط.
-              </p>
-            ) : null}
-            <button
-              type="button"
-              className="btn"
-              disabled={unsaved || submit.isPending}
-              onClick={() => submit.mutate(undefined)}
-            >
-              {submit.isPending ? "جارٍ الإرسال…" : "إرسال للمراجعة"}
-            </button>
-          </section>
-        </>
+      {published ? (
+        <p className="notice notice--success" role="status">
+          السؤال منشور.
+        </p>
+      ) : null}
+      {canPublish && (published || unpublished) ? (
+        <InactiveExamsNotice userId={userId} taxonomyVersionId={version.taxonomyVersionId} />
       ) : null}
 
       <section className="card stack" aria-labelledby="preview-heading">
-        <h2 id="preview-heading">{version.status === "DRAFT" ? "آخر نسخة محفوظة" : "السؤال"}</h2>
+        <h2 id="preview-heading">السؤال</h2>
         <QuestionPreview version={version} outline={outline.data} />
+        {unpublished && !canPublish ? <p className="muted">ينشره مدير المنصة حين يكتمل.</p> : null}
+        {unpublished && canPublish ? (
+          <>
+            {publish.isError ? <ContentErrorNotice error={publish.error} /> : null}
+            {unsaved ? (
+              <p className="notice" role="status">
+                احفظ التغييرات أولًا؛ يُنشر ما حُفظ فقط.
+              </p>
+            ) : null}
+            <div className="row">
+              <button
+                type="button"
+                className="btn"
+                disabled={unsaved || publish.isPending}
+                onClick={() => publish.mutate(undefined)}
+              >
+                <Icon name="check" />
+                {publish.isPending ? "جارٍ النشر…" : "اعتماد ونشر"}
+              </button>
+              <span className="small muted">يظهر للطلاب مباشرة في التدريب والاختبارات.</span>
+            </div>
+          </>
+        ) : null}
       </section>
 
-      {version.status === "UNDER_REVIEW" && !archived ? (
-        <section className="card stack" aria-labelledby="review-heading">
-          <h2 id="review-heading">المراجعة</h2>
-          {canReview ? (
-            <ReviewPanel versionId={version.id} onDone={refresh} onStale={refresh} />
-          ) : (
-            <p className="muted">النسخة بانتظار مراجعة من لديه صلاحية المراجعة.</p>
-          )}
-        </section>
-      ) : null}
-
-      {version.status === "APPROVED" && !archived ? (
-        <section className="card stack" aria-labelledby="publish-heading">
-          <h2 id="publish-heading">النشر</h2>
-          {publish.isError ? <ContentErrorNotice error={publish.error} /> : null}
-          {canPublish ? (
-            <ConfirmAction
-              label="نشر النسخة"
-              description="تصبح هذه النسخة متاحة في الاختبارات والتدريب، وتُؤرشف النسخة المنشورة السابقة من السؤال إن وُجدت."
-              confirmLabel="نعم، انشر النسخة"
-              pending={publish.isPending}
-              onConfirm={() => publish.mutate(undefined)}
-            />
-          ) : (
-            <p className="muted">النسخة معتمدة وبانتظار النشر من الإدارة.</p>
-          )}
-        </section>
+      {version.status === "DRAFT" && !archived ? (
+        <details className="card edit-panel">
+          <summary>
+            <h2>تعديل السؤال</h2>
+          </summary>
+          <QuestionEditor
+            mode="edit"
+            version={version}
+            userId={userId}
+            onSaved={refresh}
+            onStale={refresh}
+            onDirtyChange={setUnsaved}
+          />
+        </details>
       ) : null}
 
       {version.status === "PUBLISHED" || version.status === "ARCHIVED" || archived ? (
-        <p className="notice" role="status">
+        <p className="small muted">
           هذه النسخة للقراءة فقط. لأي تعديل أنشئ نسخة جديدة من{" "}
           <Link href={`/admin/questions/${version.questionId}`}>صفحة السؤال</Link>.
         </p>
       ) : null}
 
-      <section className="card stack" aria-labelledby="history-heading">
-        <h2 id="history-heading">سجل المراجعات</h2>
-        {version.reviews.length === 0 ? (
-          <p className="small muted">لا توجد مراجعات لهذه النسخة بعد.</p>
-        ) : (
+      {version.reviews.length > 0 ? (
+        <section className="card stack" aria-labelledby="history-heading">
+          <h2 id="history-heading">سجل الاعتماد</h2>
           <ol className="list">
             {[...version.reviews].reverse().map((review) => (
               <li key={`${review.createdAt}-${review.decision}`} className="admin-row review-entry">
@@ -227,8 +201,8 @@ function VersionDetails({
               </li>
             ))}
           </ol>
-        )}
-      </section>
+        </section>
+      ) : null}
     </main>
   );
 }

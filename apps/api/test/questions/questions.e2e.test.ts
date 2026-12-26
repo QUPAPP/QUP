@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AdminBootstrapService } from "../../src/modules/auth/application/admin-bootstrap.service.js";
+import { QUESTION_STORE, type QuestionStore } from "../../src/modules/questions/domain/ports.js";
+import { QuestionVersionChanged } from "../../src/modules/questions/domain/questions.errors.js";
 import {
   QUESTION_READER,
   type QuestionReader,
@@ -111,21 +113,19 @@ async function createQuestion(content = completeContent()) {
   return response.json<{ id: string; questionId: string; status: string; versionNumber: number }>();
 }
 
-/** DRAFT → UNDER_REVIEW → APPROVED (by the manager) → PUBLISHED (by the admin). */
+const publish = (token: string, versionId: string) =>
+  call(token, "POST", `/admin/question-versions/${versionId}/publish`);
+
 async function publishVersion(versionId: string): Promise<void> {
-  expect(
-    (await call(manager, "POST", `/admin/question-versions/${versionId}/submit-review`)).statusCode,
-  ).toBe(204);
-  expect(
-    (
-      await call(manager, "POST", `/admin/question-versions/${versionId}/reviews`, {
-        decision: "APPROVED",
-      })
-    ).statusCode,
-  ).toBe(204);
-  expect(
-    (await call(admin, "POST", `/admin/question-versions/${versionId}/publish`)).statusCode,
-  ).toBe(204);
+  expect((await publish(admin, versionId)).statusCode).toBe(204);
+}
+
+async function versionOf(versionId: string) {
+  return (await call(manager, "GET", `/admin/question-versions/${versionId}`)).json<{
+    status: string;
+    publishedAt: string | null;
+    reviews: { decision: string; reviewerId: string | null }[];
+  }>();
 }
 
 beforeAll(async () => {
@@ -174,16 +174,13 @@ describe("authoring", () => {
     expect(question.stableCode).toMatch(/^Q-[0-9A-F]{12}$/);
   });
 
-  it("saves an unfinished draft, but will not send it to review", async () => {
+  it("saves an unfinished draft, but will not publish it", async () => {
     const draft = await createQuestion(completeContent({ options: [], mappings: [] }));
 
-    const submit = await call(
-      manager,
-      "POST",
-      `/admin/question-versions/${draft.id}/submit-review`,
-    );
-    expect(submit.statusCode).toBe(422);
-    expect(errorCode(submit)).toBe("QUESTION_CONTENT_INVALID");
+    const refused = await publish(admin, draft.id);
+    expect(refused.statusCode).toBe(422);
+    expect(errorCode(refused)).toBe("QUESTION_CONTENT_INVALID");
+    expect(await versionOf(draft.id)).toMatchObject({ status: "DRAFT", reviews: [] });
   });
 
   it("rejects a mapping to a skill of another taxonomy", async () => {
@@ -199,7 +196,7 @@ describe("authoring", () => {
     expect(error.details.map((d) => d.path)).toContain("mappings.0");
   });
 
-  it("names the broken rules when a draft is submitted", async () => {
+  it("names the broken rules when a draft is published", async () => {
     const draft = await createQuestion(
       completeContent({
         options: [
@@ -210,12 +207,9 @@ describe("authoring", () => {
       }),
     );
 
-    const submit = await call(
-      manager,
-      "POST",
-      `/admin/question-versions/${draft.id}/submit-review`,
-    );
-    const { error } = submit.json<{ error: { details: { rule: string }[] } }>();
+    const { error } = (await publish(admin, draft.id)).json<{
+      error: { details: { rule: string }[] };
+    }>();
     expect(error.details.map((d) => d.rule)).toEqual(
       expect.arrayContaining(["CORRECT_ANSWER_COUNT", "PRIMARY_MAPPING_COUNT"]),
     );
@@ -241,10 +235,33 @@ describe("authoring", () => {
   });
 });
 
-describe("review", () => {
-  it("freezes content once submitted — nothing unreviewed is published", async () => {
+// OPEN_QUESTIONS.md #14 and #16k (decided): one step from draft to students, for ADMIN only.
+describe("publishing", () => {
+  it("takes a draft to students in one step, recording who approved it", async () => {
     const version = await createQuestion();
-    await call(manager, "POST", `/admin/question-versions/${version.id}/submit-review`);
+    expect((await publish(student, version.id)).statusCode).toBe(403);
+    expect((await publish(manager, version.id)).statusCode).toBe(403);
+    expect(await versionOf(version.id)).toMatchObject({ status: "DRAFT", reviews: [] });
+
+    expect((await publish(admin, version.id)).statusCode).toBe(204);
+
+    const published = await versionOf(version.id);
+    expect(published.status).toBe("PUBLISHED");
+    expect(published.publishedAt).not.toBeNull();
+    expect(published.reviews).toHaveLength(1);
+    const reviews = await e2eSql<{ reviewer_id: string; decision: string }[]>`
+      SELECT reviewer_id, decision FROM content_reviews WHERE question_version_id = ${version.id}`;
+    expect(reviews.map((r) => ({ ...r }))).toEqual([
+      { reviewer_id: adminId, decision: "APPROVED" },
+    ]);
+    const audits = await e2eSql<{ actor_id: string }[]>`
+      SELECT actor_id FROM audit_logs WHERE action = 'question.publish' AND resource_id = ${version.id}`;
+    expect(audits.map((a) => a.actor_id)).toEqual([adminId]);
+  });
+
+  it("freezes published content and does not publish twice", async () => {
+    const version = await createQuestion();
+    await publishVersion(version.id);
 
     const edit = await call(
       manager,
@@ -254,57 +271,47 @@ describe("review", () => {
     );
     expect(edit.statusCode).toBe(422);
     expect(errorCode(edit)).toBe("INVALID_QUESTION_TRANSITION");
+    expect(errorCode(await publish(admin, version.id))).toBe("INVALID_QUESTION_TRANSITION");
   });
 
-  it("requires notes to send a version back, which reopens it for editing", async () => {
+  it("publishes once when two requests arrive together", async () => {
     const version = await createQuestion();
-    await call(manager, "POST", `/admin/question-versions/${version.id}/submit-review`);
+    const answers = await Promise.all([publish(admin, version.id), publish(admin, version.id)]);
+    expect(answers.filter((answer) => answer.statusCode === 204)).toHaveLength(1);
+    expect((await versionOf(version.id)).reviews).toHaveLength(1);
+  });
 
-    const noNotes = await call(manager, "POST", `/admin/question-versions/${version.id}/reviews`, {
-      decision: "CHANGES_REQUESTED",
-    });
-    expect(noNotes.statusCode).toBe(400);
-
-    await call(manager, "POST", `/admin/question-versions/${version.id}/reviews`, {
-      decision: "CHANGES_REQUESTED",
-      notes: "الخيار ب يحتاج توضيح.",
-    });
-    const detail = (await call(manager, "GET", `/admin/question-versions/${version.id}`)).json<{
-      status: string;
-      reviews: { decision: string }[];
-    }>();
-    expect(detail.status).toBe("DRAFT");
-    expect(detail.reviews.map((r) => r.decision)).toEqual(["CHANGES_REQUESTED"]);
-
-    const edit = await call(
+  it("refuses content that was edited after it was checked", async () => {
+    const version = await createQuestion();
+    const store = app.get<QuestionStore>(QUESTION_STORE);
+    const checked = await store.findVersion(version.id);
+    if (!checked) throw new Error("the version was just created");
+    await call(
       manager,
       "PUT",
       `/admin/question-versions/${version.id}`,
-      completeContent(),
+      completeContent({ options: [] }),
     );
-    expect(edit.statusCode).toBe(200);
+
+    const actor = { userId: adminId, requestId: null };
+    await expect(store.publish(checked, actor)).rejects.toThrow(QuestionVersionChanged);
+    expect(await versionOf(version.id)).toMatchObject({ status: "DRAFT", reviews: [] });
   });
-});
 
-// OPEN_QUESTIONS.md #14 (decided): only ADMIN publishes.
-describe("publishing", () => {
-  it("is refused to a content manager and allowed to an admin, with an audit entry", async () => {
-    const version = await createQuestion();
-    await call(manager, "POST", `/admin/question-versions/${version.id}/submit-review`);
-    await call(manager, "POST", `/admin/question-versions/${version.id}/reviews`, {
-      decision: "APPROVED",
-    });
-
-    const byManager = await call(manager, "POST", `/admin/question-versions/${version.id}/publish`);
-    expect(byManager.statusCode).toBe(403);
-
-    const byAdmin = await call(admin, "POST", `/admin/question-versions/${version.id}/publish`);
-    expect(byAdmin.statusCode).toBe(204);
-
-    const [audit] = await e2eSql<{ actor_id: string }[]>`
-      SELECT actor_id FROM audit_logs WHERE action = 'question.publish' AND resource_id = ${version.id}`;
-    expect(audit?.actor_id).toBe(adminId);
-  });
+  // Versions sent to review before the step was removed must not be stuck.
+  it.each([["UNDER_REVIEW"], ["UNDER_REVIEW", "APPROVED"]])(
+    "publishes a version left at the end of %s",
+    async (...statuses) => {
+      const version = await createQuestion();
+      for (const status of statuses) {
+        await e2eSql`
+          UPDATE question_versions SET status = ${status}::question_version_status
+          WHERE id = ${version.id}`;
+      }
+      await publishVersion(version.id);
+      expect((await versionOf(version.id)).status).toBe("PUBLISHED");
+    },
+  );
 
   it("refuses a question whose taxonomy is not published", async () => {
     const version = await createQuestion(
@@ -313,14 +320,10 @@ describe("publishing", () => {
         mappings: [{ skillId: draftTaxonomy.skillId, role: "PRIMARY" }],
       }),
     );
-    await call(manager, "POST", `/admin/question-versions/${version.id}/submit-review`);
-    await call(manager, "POST", `/admin/question-versions/${version.id}/reviews`, {
-      decision: "APPROVED",
-    });
-
-    const response = await call(admin, "POST", `/admin/question-versions/${version.id}/publish`);
+    const response = await publish(admin, version.id);
     expect(response.statusCode).toBe(422);
     expect(errorCode(response)).toBe("TAXONOMY_NOT_PUBLISHED");
+    expect(await versionOf(version.id)).toMatchObject({ status: "DRAFT", reviews: [] });
   });
 });
 
@@ -442,44 +445,37 @@ describe("finding questions in a large bank", () => {
   });
 });
 
-describe("moving many versions at once", () => {
-  const bulk = (token: string, action: string, versionIds: string[]) =>
-    call(token, "POST", `/admin/question-versions/bulk/${action}`, { versionIds });
+describe("publishing many versions at once", () => {
+  const publishMany = (token: string, versionIds: string[]) =>
+    call(token, "POST", "/admin/question-versions/bulk/publish", { versionIds });
 
-  it("submits and publishes each version on its own merits", async () => {
+  it("publishes each draft on its own merits", async () => {
     const [ready, alsoReady] = [await createQuestion(), await createQuestion()];
     const unfinished = await createQuestion(completeContent({ options: [] }));
-    const submitted = await bulk(manager, "submit-review", [ready.id, unfinished.id, alsoReady.id]);
-    expect(submitted.statusCode).toBe(200);
-    expect(submitted.json()).toEqual({
+
+    const response = await publishMany(admin, [ready.id, unfinished.id, alsoReady.id]);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
       results: [
         { versionId: ready.id, error: null },
         { versionId: unfinished.id, error: "QUESTION_CONTENT_INVALID" },
         { versionId: alsoReady.id, error: null },
       ],
     });
-
-    // Only one of them was approved by a person: only that one can be published.
-    await call(manager, "POST", `/admin/question-versions/${ready.id}/reviews`, {
-      decision: "APPROVED",
-    });
-    expect((await bulk(manager, "publish", [ready.id])).statusCode).toBe(403);
-    expect((await bulk(admin, "publish", [ready.id, alsoReady.id])).json()).toEqual({
-      results: [
-        { versionId: ready.id, error: null },
-        { versionId: alsoReady.id, error: "INVALID_QUESTION_TRANSITION" },
-      ],
-    });
+    expect((await versionOf(ready.id)).status).toBe("PUBLISHED");
+    expect((await versionOf(unfinished.id)).status).toBe("DRAFT");
     const audits = await e2eSql`
-      SELECT 1 FROM audit_logs WHERE action = 'question.publish' AND resource_id = ${ready.id}`;
-    expect(audits).toHaveLength(1);
+      SELECT 1 FROM audit_logs
+      WHERE action = 'question.publish' AND resource_id IN (${ready.id}, ${alsoReady.id})`;
+    expect(audits).toHaveLength(2);
   });
 
-  it("is closed to students, and offers no bulk approval", async () => {
+  it("is closed to everyone who may not publish", async () => {
     const { id } = await createQuestion();
-    expect((await bulk(student, "submit-review", [id])).statusCode).toBe(403);
-    expect((await bulk(admin, "reviews", [id])).statusCode).toBe(400);
-    expect((await bulk(admin, "publish", [])).statusCode).toBe(400);
+    expect((await publishMany(student, [id])).statusCode).toBe(403);
+    expect((await publishMany(manager, [id])).statusCode).toBe(403);
+    expect((await publishMany(admin, [])).statusCode).toBe(400);
+    expect((await versionOf(id)).status).toBe("DRAFT");
   });
 });
 

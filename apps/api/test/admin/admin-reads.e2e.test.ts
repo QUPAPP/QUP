@@ -242,14 +242,14 @@ describe("admin reads", () => {
     expect(body.conversionRate).not.toBeNull();
   });
 
-  it("shows the content backlog and thin skills", async () => {
+  it("shows the unpublished questions and thin skills", async () => {
     const body = (await call(admin.token, "GET", "/admin/analytics/content")).json<{
       questions: Record<string, number>;
-      reviewBacklog: number;
+      unpublished: number;
       thinSkills: { examName: string; skillName: string; published: number }[];
     }>();
     expect(body.questions.PUBLISHED).toBeGreaterThanOrEqual(8);
-    expect(body.reviewBacklog).toBeGreaterThanOrEqual(0);
+    expect(body.unpublished).toBeGreaterThanOrEqual(0);
     const thin = body.thinSkills.filter((s) => s.examName === "تشخيص");
     expect(thin.map((s) => [s.skillName, s.published]).sort()).toEqual([
       ["QUANT-S1", 4],

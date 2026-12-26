@@ -392,30 +392,12 @@ export class DrizzleQuestionStore implements QuestionStore {
     );
   }
 
-  transition(
-    versionId: string,
-    from: QuestionVersionStatus,
-    to: QuestionVersionStatus,
-  ): Promise<void> {
-    return guarded(() => this.transitionWith(this.db, versionId, from, to));
-  }
-
-  recordReview(
-    versionId: string,
-    review: { reviewerId: string | null; decision: ReviewDecision; notes: string | null },
-    nextStatus: QuestionVersionStatus,
-  ): Promise<void> {
-    return guarded(() =>
-      this.db.transaction(async (tx) => {
-        await tx.insert(contentReviews).values({ questionVersionId: versionId, ...review });
-        await this.transitionWith(tx, versionId, "UNDER_REVIEW", nextStatus);
-      }),
-    );
-  }
-
   publish(version: QuestionVersionDetail, actor: ActorContext): Promise<void> {
     return guarded(() =>
       this.db.transaction(async (tx) => {
+        await lockAsChecked(tx, version);
+        await approve(tx, version, actor);
+
         const archived = await tx
           .update(questionVersions)
           .set({ status: "ARCHIVED" })
@@ -480,23 +462,56 @@ export class DrizzleQuestionStore implements QuestionStore {
     );
   }
 
-  private async transitionWith(
-    executor: DbExecutor,
-    versionId: string,
-    from: QuestionVersionStatus,
-    to: QuestionVersionStatus,
-  ): Promise<void> {
-    const [row] = await executor
-      .update(questionVersions)
-      .set({ status: to })
-      .where(and(eq(questionVersions.id, versionId), eq(questionVersions.status, from)))
-      .returning({ id: questionVersions.id });
-    if (!row) throw new QuestionVersionChanged();
-  }
-
   private async requireVersion(versionId: string): Promise<QuestionVersionDetail> {
     const version = await this.findVersion(versionId);
     if (!version) throw new Error(`Question version ${versionId} vanished after being written.`);
     return version;
   }
+}
+
+/**
+ * Holds the version for the rest of the transaction, refusing it if its content
+ * or status changed since it was read: what is published is what was checked.
+ */
+async function lockAsChecked(tx: DbExecutor, version: QuestionVersionDetail): Promise<void> {
+  const [row] = await tx
+    .select({ status: questionVersions.status, updatedAt: questionVersions.updatedAt })
+    .from(questionVersions)
+    .where(eq(questionVersions.id, version.id))
+    .for("update");
+  const unchanged =
+    row?.status === version.status && row.updatedAt.getTime() === version.updatedAt.getTime();
+  if (!unchanged) throw new QuestionVersionChanged();
+}
+
+/** Walks the version to APPROVED through the lifecycle the database enforces (migration 0007). */
+async function approve(
+  tx: DbExecutor,
+  version: QuestionVersionDetail,
+  actor: ActorContext,
+): Promise<void> {
+  if (version.status === "APPROVED") return; // approved, and recorded, before
+  await tx.insert(contentReviews).values({
+    questionVersionId: version.id,
+    reviewerId: actor.userId,
+    decision: "APPROVED",
+  });
+  if (version.status === "DRAFT") {
+    await transition(tx, version.id, "DRAFT", "UNDER_REVIEW");
+  }
+  await transition(tx, version.id, "UNDER_REVIEW", "APPROVED");
+}
+
+async function transition(
+  tx: DbExecutor,
+  versionId: string,
+  from: QuestionVersionStatus,
+  to: QuestionVersionStatus,
+): Promise<void> {
+  const [row] = await tx
+    .update(questionVersions)
+    .set({ status: to })
+    .where(and(eq(questionVersions.id, versionId), eq(questionVersions.status, from)))
+    .returning({ id: questionVersions.id });
+  if (!row) throw new QuestionVersionChanged();
 }

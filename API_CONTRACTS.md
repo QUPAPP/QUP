@@ -160,9 +160,8 @@ GET    /admin/questions
 POST   /admin/questions
 GET    /admin/questions/:id
 POST   /admin/questions/:id/versions
-POST   /admin/question-versions/:id/submit-review
-POST   /admin/question-versions/:id/reviews
 POST   /admin/question-versions/:id/publish
+POST   /admin/question-versions/bulk/publish
 POST   /admin/questions/:id/archive
 ```
 
@@ -173,13 +172,15 @@ Implemented, with two additions to the outline above:
 GET  /admin/question-versions/:id     one version: options, answer key, mappings, reviews
 PUT  /admin/question-versions/:id     replace the whole content of a DRAFT
 ```
-- Permissions (OPEN_QUESTIONS.md #14): `questions.create` reads, authors, submits;
-  `questions.review` approves or sends back; `questions.publish` publishes and archives (ADMIN only).
-- Lifecycle `DRAFT → UNDER_REVIEW → APPROVED → PUBLISHED → ARCHIVED`; a review with
-  `REJECTED` or `CHANGES_REQUESTED` (notes required) returns the version to `DRAFT`. Content is
-  editable **only in DRAFT** (OPEN_QUESTIONS.md #16c) — enforced in the database too (`0007`).
+- Permissions (OPEN_QUESTIONS.md #14): `questions.create` reads and authors;
+  `questions.publish` approves, publishes and archives (ADMIN only).
+- `POST /admin/question-versions/:id/publish` (`204`) approves and publishes a draft in one step
+  (OPEN_QUESTIONS.md #16k). The actor is recorded as the approver in the version's `reviews`. A version
+  left in `UNDER_REVIEW` or `APPROVED` from before is published the same way. If the content changed
+  while it was being published the answer is `409 QUESTION_VERSION_CHANGED`, and nothing is published.
+- Content is editable **only in DRAFT** (OPEN_QUESTIONS.md #16c) — enforced in the database too (`0007`).
 - Content is structured blocks (`{ blocks: [{ type: "text" | "math", … }] }`), never HTML.
-- V1 types: `SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`. Submitting and publishing require a
+- V1 types: `SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`. Publishing requires a
   valid answer key and exactly one PRIMARY mapping (`422 QUESTION_CONTENT_INVALID` with `details`).
   Mapping weights default to PRIMARY 1.00 / SECONDARY 0.35 (DOMAIN_MODEL.md §6).
 - Each `QUESTION_CONTENT_INVALID` detail is `{ path, message, rule }`; `message` is for developers,
@@ -192,11 +193,10 @@ PUT  /admin/question-versions/:id     replace the whole content of a DRAFT
   question once, by its newest version: `{ items, page: { limit, offset, total } }`, `limit` ≤ 100.
   `skillId` is the PRIMARY skill, itself or through a subskill. `search` is part of the code or of the
   stem's text, taken literally. `order`: `NEWEST` (default) or `CODE`, which keeps a file's questions together.
-- `POST /admin/question-versions/bulk/submit-review` (`questions.create`) and `…/bulk/publish`
-  (`questions.publish`): `{ versionIds: [1–100] }` → `{ results: [{ versionId, error }] }`. Each version is
-  checked and audited as if alone; `error` is null or the code that refused it. There is **no bulk
-  approval**: a person approves one question at a time (PRD §11).
-  Each item's `latestVersion.stemPreview` is one line of plain text: text blocks joined by a space,
+- `POST /admin/question-versions/bulk/publish` (`questions.publish`): `{ versionIds: [1–100] }` →
+  `{ results: [{ versionId, error }] }`. Approves and publishes each version, checked and audited as if
+  alone; `error` is null or the code that refused it. The panel repeats it to publish a whole bank.
+- Each list item's `latestVersion.stemPreview` is one line of plain text: text blocks joined by a space,
   math as `[…]`, cut to 140 characters with `…`.
 - Publish and archive are audited. Admin responses include the answer key; students will only
   ever receive `StudentQuestionView` (no answer key, explanation, difficulty or mappings).
@@ -870,8 +870,8 @@ GET /admin/operations/outbox
   lags until the worker drains): `{ days, activeStudents, diagnostics: { miniStarted, miniCompleted,
   fullStarted, fullCompleted }, trainingSessions, attempts: { answered, skipped, correctRate | null },
   reassessments: { passed, failed } }`.
-- `content`: `{ questions: { STATUS: count } (newest version per question), reviewBacklog
-  (UNDER_REVIEW + APPROVED), thinSkills: [{ examName, skillName, published }] }` — active skills of
+- `content`: `{ questions: { STATUS: count } (newest version per question), unpublished
+  (everything students cannot meet yet), thinSkills: [{ examName, skillName, published }] }` — active skills of
   live exams with fewer than 5 published questions, fewest first, at most 20.
 - `imports`: `{ days, batches: { STATUS: count }, rows: { imported, invalid, duplicate, skipped } }`.
 - `audit-logs`: newest first; `{ items: [{ id, action, resourceType, resourceId, actor: { id, email,

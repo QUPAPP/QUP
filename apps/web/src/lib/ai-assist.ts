@@ -47,7 +47,7 @@ export function difficultyLabel(value: number): string {
 
 /** An explanation draft as the editor's explanation field: one text block. */
 export function explanationBlocks(text: string): BlockField[] {
-  return [{ type: "text", value: text.trim() }];
+  return [{ type: "text", value: text.trim(), assetId: "" }];
 }
 
 export const AI_ERROR_MESSAGES = {

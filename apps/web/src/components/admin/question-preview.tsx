@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { optionRowDirection, optionScriptOf } from "@/lib/diagnostics";
 import { getPassage, type QuestionVersion, type TaxonomyOutline } from "@/lib/question-api";
 import { DIFFICULTY_PRESETS, QUESTION_TYPES } from "@/lib/question-form";
@@ -26,23 +25,18 @@ function nodeNames(outline: TaxonomyOutline | undefined): Map<string, string> {
 }
 
 /**
- * A version as an admin reviews it: the question as a student would read it,
+ * A version as an admin checks it: the question as a student would read it,
  * plus what students never see — the answer key, explanation, mappings,
- * difficulty and source. Content is rendered as text, never HTML. With
- * `hideAnswer` the reviewer solves it first and then uncovers the key.
+ * difficulty and source. Content is rendered as text, never HTML.
  */
 export function QuestionPreview({
   version,
   outline,
-  hideAnswer = false,
 }: {
   version: QuestionVersion;
   outline: TaxonomyOutline | undefined;
-  hideAnswer?: boolean;
 }) {
   const rowDirection = optionRowDirection(optionScriptOf(version));
-  const [uncovered, setUncovered] = useState(false);
-  const showAnswer = !hideAnswer || uncovered;
   const names = nodeNames(outline);
   const preset = DIFFICULTY_PRESETS.find((p) => p.value === version.difficulty);
   const type = QUESTION_TYPES.find((t) => t.value === version.questionType);
@@ -64,7 +58,7 @@ export function QuestionPreview({
               key={option.key}
               dir={rowDirection}
               className={
-                option.isCorrect && showAnswer
+                option.isCorrect
                   ? "question-preview__option is-correct"
                   : "question-preview__option"
               }
@@ -75,33 +69,15 @@ export function QuestionPreview({
               <span>
                 <RichContent content={option.content} />
               </span>
-              {option.isCorrect && showAnswer ? (
-                <strong className="small">✓ إجابة صحيحة</strong>
-              ) : null}
+              {option.isCorrect ? <strong className="small">✓ إجابة صحيحة</strong> : null}
             </li>
           ))}
         </ol>
       )}
 
-      {showAnswer ? null : (
-        <button
-          type="button"
-          className="btn btn--small btn--ghost"
-          onClick={() => setUncovered(true)}
-        >
-          أظهر الإجابة والشرح
-        </button>
-      )}
-
       <dl className="question-preview__meta">
-        {showAnswer ? (
-          <>
-            <dt>الشرح</dt>
-            <dd>
-              {version.explanation ? <RichContent content={version.explanation} /> : "لا يوجد"}
-            </dd>
-          </>
-        ) : null}
+        <dt>الشرح</dt>
+        <dd>{version.explanation ? <RichContent content={version.explanation} /> : "لا يوجد"}</dd>
         <dt>المهارات</dt>
         <dd>
           {version.mappings.length === 0 ? (

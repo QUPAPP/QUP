@@ -48,7 +48,7 @@ Provider adapters can support OpenAI/Anthropic/Google/local/future providers wit
   default.
 - **Tasks:** `suggest_question_metadata` (`metadata-v1`) and `draft_explanation` (`explanation-v1`),
   for authors on drafts only (`modules/ai`, API_CONTRACTS.md "AI Assistance"). Outputs are advice
-  the author applies in the editor; review is unchanged. Nothing reaches students (#18).
+  the author applies in the editor. Nothing reaches students (#18).
 - **Record:** `ai_runs` keeps task, prompt and schema versions, provider, model, status, attempts,
   latency, tokens and error code. Output is kept for successes only, never the prompt.
 - **Not yet (see V1.1 for what has since landed):**
@@ -82,8 +82,8 @@ Assumptions: OPEN_QUESTIONS.md #19a.
   and gets one SINGLE_CHOICE **draft**. Endpoint: `POST /admin/ai/question-drafts`, web page
   `/admin/questions/generate`.
   - The draft is saved with `sourceType=AI_DRAFT` and a PRIMARY mapping to the chosen skill.
-  - It passes the same content checks as a hand-written draft, and then the normal review and
-    publish flow. Nothing generated reaches students unreviewed.
+  - It passes the same content checks as a hand-written draft, and stays a draft until an
+    admin approves and publishes it. Nothing generated is published automatically.
   - Up to 15 existing stems in the exam are sent as "avoid" examples.
   - Grounding rejects duplicate option keys and duplicate option texts.
 - **`explain_mistake` (`mistake-v2` since 2026-12-24):** explains a student's wrong answer.
@@ -207,12 +207,10 @@ AI must not invent a different correct answer.
 ```text
 AI Draft
 → Validation
-→ Content Manager Review
-→ Approval
-→ Publish
+→ An admin approves and publishes
 ```
 
-No unreviewed runtime-generated questions in Adaptive Training V1.
+No runtime-generated questions in Adaptive Training V1.
 
 ## Error Classification
 

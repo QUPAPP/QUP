@@ -57,7 +57,9 @@ const blockSchema = z
   .object({
     type: z.enum(["text", "math", "image", "audio"]),
     value: z.string(),
-    assetId: z.string().optional(),
+    // Always present ("" for text and math): the editor registers it for every block, and a value
+    // missing from the defaults would keep the form "changed" after it is saved.
+    assetId: z.string(),
   })
   .refine((block) => block.value.length <= MAX_BLOCK_VALUE[block.type], {
     message: "النص أطول من المسموح",
@@ -126,9 +128,9 @@ export const FORM_LIMITS = { blocks: MAX_BLOCKS, options: MAX_OPTIONS, mappings:
 function toBlockField(block: RichContent["blocks"][number]): BlockField {
   switch (block.type) {
     case "text":
-      return { type: "text", value: block.text };
+      return { type: "text", value: block.text, assetId: "" };
     case "math":
-      return { type: "math", value: block.latex };
+      return { type: "math", value: block.latex, assetId: "" };
     case "image":
       return { type: "image", value: block.alt, assetId: block.assetId };
     case "audio":
@@ -160,7 +162,7 @@ function toRichContent(blocks: BlockField[]): RichContent {
 export function emptyQuestionForm(): QuestionForm {
   return {
     questionType: "SINGLE_CHOICE",
-    stem: [{ type: "text", value: "" }],
+    stem: [{ type: "text", value: "", assetId: "" }],
     explanation: [],
     difficulty: String(DEFAULT_DIFFICULTY),
     taxonomyVersionId: "",
@@ -169,7 +171,7 @@ export function emptyQuestionForm(): QuestionForm {
     sourceReference: "",
     options: Array.from({ length: NEW_QUESTION_OPTIONS }, (_, index) => ({
       key: optionKey(index),
-      content: [{ type: "text", value: "" }],
+      content: [{ type: "text", value: "", assetId: "" }],
       isCorrect: false,
     })),
     mappings: [],

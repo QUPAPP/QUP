@@ -251,25 +251,16 @@ describe("AI assistance for authors", () => {
     expect(missing.statusCode).toBe(404);
     expect(errorCode(missing)).toBe("QUESTION_VERSION_NOT_FOUND");
 
-    const versionId = await createDraft("سؤال أُرسل للمراجعة");
-    expect(
-      (
-        await call(
-          app,
-          manager.token,
-          "POST",
-          `/admin/question-versions/${versionId}/submit-review`,
-        )
-      ).statusCode,
-    ).toBe(204);
-    const submitted = await call(
+    const versionId = await createDraft("سؤال لم يعد مسودة");
+    await e2eSql`UPDATE question_versions SET status = 'ARCHIVED' WHERE id = ${versionId}`;
+    const refused = await call(
       app,
       manager.token,
       "POST",
       `/admin/question-versions/${versionId}/ai/explanation-draft`,
     );
-    expect(submitted.statusCode).toBe(409);
-    expect(errorCode(submitted)).toBe("AI_REQUIRES_DRAFT");
+    expect(refused.statusCode).toBe(409);
+    expect(errorCode(refused)).toBe("AI_REQUIRES_DRAFT");
     expect(await runsOf(versionId)).toEqual([]);
   });
 

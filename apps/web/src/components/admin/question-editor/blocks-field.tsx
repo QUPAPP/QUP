@@ -168,7 +168,7 @@ export function BlocksField({
           type="button"
           className="btn btn--small btn--ghost"
           disabled={full}
-          onClick={() => append({ type: "text", value: "" })}
+          onClick={() => append({ type: "text", value: "", assetId: "" })}
         >
           + نص
         </button>
@@ -176,7 +176,7 @@ export function BlocksField({
           type="button"
           className="btn btn--small btn--ghost"
           disabled={full}
-          onClick={() => append({ type: "math", value: "" })}
+          onClick={() => append({ type: "math", value: "", assetId: "" })}
         >
           + معادلة
         </button>

@@ -109,18 +109,14 @@ Create Draft
 → content/options/correct answer
 → taxonomy mappings
 → difficulty/source
-→ validation
-→ review
-→ approval
-→ publish
+→ approve and publish (validates; one step, ADMIN)
 ```
 
 Published edit:
 ```text
 Published v1
 → New v2 Draft
-→ Review
-→ Publish v2
+→ Approve and publish v2
 ```
 
 ## 8. Bulk Import Workflow
@@ -136,8 +132,7 @@ Upload
 → preview/report
 → resolve taxonomy/missing data
 → create drafts
-→ review
-→ publish
+→ approve and publish, one by one or all at once
 ```
 
 Partial failures are visible and do not silently corrupt valid items.
@@ -179,6 +174,5 @@ Source content
 → AI extraction/tag suggestions
 → schema validation
 → Draft
-→ human review
-→ publish
+→ a person approves and publishes
 ```

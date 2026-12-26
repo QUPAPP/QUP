@@ -99,21 +99,10 @@ export interface QuestionStore {
   replaceDraftContent(versionId: string, content: DraftContent): Promise<void>;
 
   /**
-   * Conditional status change: applies only if the version is still in `from`.
-   * Throws QuestionVersionChanged when another request moved it first.
+   * Records the actor's approval, archives the question's live version,
+   * publishes this one and audits — atomically. Throws QuestionVersionChanged
+   * when the version is no longer the one that was read and checked.
    */
-  transition(
-    versionId: string,
-    from: QuestionVersionStatus,
-    to: QuestionVersionStatus,
-  ): Promise<void>;
-  /** Records the review and applies the resulting transition, atomically. */
-  recordReview(
-    versionId: string,
-    review: { reviewerId: string | null; decision: ReviewDecision; notes: string | null },
-    nextStatus: QuestionVersionStatus,
-  ): Promise<void>;
-  /** Archives the question's live version, publishes this one, audits — atomically. */
   publish(version: QuestionVersionDetail, actor: ActorContext): Promise<void>;
   /** Marks the question archived, archives all its non-archived versions, audits. */
   archiveQuestion(questionId: string, actor: ActorContext): Promise<void>;

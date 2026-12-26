@@ -20,9 +20,6 @@ import { percentText } from "@/lib/mastery-labels";
 import { ADMIN_PERMISSIONS } from "@/lib/permissions";
 
 const QUESTION_STATUS_LABELS: Record<string, string> = {
-  DRAFT: "مسودة",
-  UNDER_REVIEW: "قيد المراجعة",
-  APPROVED: "معتمد",
   PUBLISHED: "منشور",
   ARCHIVED: "مؤرشف",
 };
@@ -168,7 +165,7 @@ function ContentCard({ userId }: { userId: string }) {
         <>
           <Stats
             items={[
-              ["بانتظار المراجعة أو النشر", data.reviewBacklog],
+              ["غير منشور", data.unpublished],
               ...Object.entries(QUESTION_STATUS_LABELS).map(([status, label]): [string, number] => [
                 label,
                 data.questions[status] ?? 0,

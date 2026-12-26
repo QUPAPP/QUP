@@ -44,7 +44,6 @@ QUP منصة Web للتعلم التكيفي للتحضير لـ:
 - إضافة/تعديل الأسئلة.
 - metadata.
 - imports.
-- review/approval حسب permission.
 - متابعة جودة المحتوى.
 
 لا يدير افتراضيًا الأسعار/الدفع/صلاحيات الإدارة.
@@ -89,12 +88,12 @@ QUP منصة Web للتعلم التكيفي للتحضير لـ:
 - Student/Admin/Content Manager dashboards.
 - payment abstraction.
 - audit/observability.
-- AI-assisted content/explanation تحت review rules.
+- AI-assisted content/explanation كمسودات لا تُنشر إلا بقرار شخص.
 
 ### Out of Scope for MVP
 - Native mobile apps.
 - Microservices.
-- Runtime AI-generated unreviewed questions.
+- Runtime AI-generated questions shown to students without a person publishing them.
 - Social/community features.
 - Complex gamification economy.
 - Production BKT/IRT before calibration data.
@@ -171,7 +170,7 @@ Question is not text only. It needs:
 - source/provenance.
 - lifecycle status.
 - version.
-- review history.
+- approval history.
 
 Published edits create new version.
 
@@ -179,13 +178,14 @@ Published edits create new version.
 
 ```text
 DRAFT
-→ UNDER_REVIEW
-→ APPROVED
 → PUBLISHED
 → ARCHIVED
 ```
 
-Imported/AI content does not skip review.
+One action, «اعتماد ونشر», takes a draft to students: there is no separate review step (decided by the
+Product Owner on 2026-12-26, OPEN_QUESTIONS.md #16k). It works on one question or on every draft at once.
+Only ADMIN can do it, and each publish records who approved it. Imported and AI content is never
+published automatically: a person has to press the button.
 
 ## 12. Assessment Types
 
@@ -235,8 +235,7 @@ Upload
 → Validate
 → Duplicate Detection
 → Draft/Staging
-→ Human Review
-→ Publish
+→ Approve and Publish (one question or all)
 ```
 
 Unsupported files fail clearly and safely.

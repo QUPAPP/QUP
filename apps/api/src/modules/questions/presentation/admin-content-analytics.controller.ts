@@ -47,7 +47,8 @@ export class AdminContentAnalyticsController {
     }
     return {
       questions,
-      reviewBacklog: (questions.UNDER_REVIEW ?? 0) + (questions.APPROVED ?? 0),
+      unpublished:
+        (questions.DRAFT ?? 0) + (questions.UNDER_REVIEW ?? 0) + (questions.APPROVED ?? 0),
       thinSkills: thinSkills.sort((a, b) => a.published - b.published).slice(0, THIN_SKILLS_SHOWN),
     };
   }

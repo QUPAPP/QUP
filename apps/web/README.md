@@ -104,13 +104,14 @@ admin call it should.
   screen turns read-only.
 - Confirmations (publish, activate, archive) are inline, focus the confirm button and say what will
   happen. Submit and confirm buttons are disabled while their request is in flight.
-- The question bank is open to `questions.create` (content managers and admins); review controls need
-  `questions.review`, publish and archive `questions.publish`. Authors pick a taxonomy and skills
+- The question bank is open to `questions.create` (content managers and admins); approving,
+  publishing and archiving need `questions.publish`. «اعتماد ونشر» is one step, for one question or for
+  everything the filters match (`BulkPublish`, 50 per request). Authors pick a taxonomy and skills
   from the API's authoring context, so they never need `taxonomy.manage`.
 - The question editor never decides an answer key or mapping rule: "correct" is a checkbox for every
   type, and the API's `QUESTION_CONTENT_INVALID` rule codes are listed in Arabic
-  (`src/lib/question-form.ts`). Changing the taxonomy version clears mappings with a note. Submitting
-  for review is held back while the editor has unsaved changes. Every request is single-flight.
+  (`src/lib/question-form.ts`). Changing the taxonomy version clears mappings with a note. Publishing
+  is held back while the editor has unsaved changes. Every request is single-flight.
 - Settings (`settings.manage`, admins) are saved as new versions with the version they were read at;
   a conflicting save shows the newer values and says so. Changing the level boundaries affects new
   diagnostics only — each session keeps the version it started under.

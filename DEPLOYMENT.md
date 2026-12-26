@@ -163,6 +163,10 @@ merge. The new sign-up requires the terms tick: deploy qup-web and qup-backend t
 `qupedu.com` (managed mode), then on **qup-backend** set `TURNSTILE_SITE_KEY` and
 `TURNSTILE_SECRET_KEY`. Sign-up and "forgot password" then require it; nothing to set on qup-web.
 
+**Until then qup-backend runs with `STORAGE_LOCAL_DIR=/tmp/qup-storage`** (set 2026-12-24). The container
+runs as `node`, which cannot create the default `/app/var`, so imports failed with `EACCES`. Files there are
+lost at every deploy: enough for importing a question file, not for images or audio.
+
 **File storage (STORAGE_DRIVER=s3) before authors upload images.** Create a private bucket on any
 S3-compatible provider (Cloudflare R2, AWS S3, or CranL's storage if it speaks S3), a key limited
 to that bucket, and set on **qup-backend**: `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`,
@@ -187,7 +191,7 @@ The migration is additive: the code already running keeps working on the migrate
 
 | App | CranL address | Custom domain | State |
 | --- | --- | --- | --- |
-| qup-backend | `qup-backend-ladsbz.cranl.net` | `api.qupedu.com` (**no DNS record yet**) | running; `/health/ready` 200, database up |
+| qup-backend | `qup-backend-ladsbz.cranl.net` | `api.qupedu.com` | running; `/health/ready` 200, database up |
 | qup-web | `qup-web-4kqgra.cranl.net` | `qupedu.com`, `www.qupedu.com` | running; forwards to qup-backend |
 
 | Database | Internal host | Role | State |

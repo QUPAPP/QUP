@@ -97,18 +97,6 @@ export const createQuestionBody = z.strictObject({
 });
 export type CreateQuestionBody = z.output<typeof createQuestionBody>;
 
-export const reviewBody = z
-  .strictObject({
-    decision: z.enum(["APPROVED", "REJECTED", "CHANGES_REQUESTED"]),
-    notes: z.string().trim().min(1).max(2_000).optional(),
-  })
-  // A version sent back must say why, or the author cannot act on it.
-  .refine((r) => r.decision === "APPROVED" || r.notes !== undefined, {
-    message: "notes are required when the version is not approved",
-    path: ["notes"],
-  });
-export type ReviewBody = z.output<typeof reviewBody>;
-
 const PAGE_LIMIT_DEFAULT = 20;
 const PAGE_LIMIT_MAX = 100;
 

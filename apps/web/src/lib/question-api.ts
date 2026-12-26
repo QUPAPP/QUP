@@ -194,60 +194,76 @@ export const getQuestionVersion = (versionId: string) =>
 export const updateDraft = (versionId: string, content: DraftContentInput) =>
   api<QuestionVersion>(`/admin/question-versions/${versionId}`, { method: "PUT", body: content });
 
-export const submitForReview = (versionId: string) =>
-  api<void>(`/admin/question-versions/${versionId}/submit-review`, { method: "POST" });
-
-export const reviewVersion = (
-  versionId: string,
-  body: { decision: ReviewDecision; notes?: string },
-) => api<void>(`/admin/question-versions/${versionId}/reviews`, { method: "POST", body });
-
+/** Approves and publishes in one step: students can meet the question as soon as this returns. */
 export const publishVersion = (versionId: string) =>
   api<void>(`/admin/question-versions/${versionId}/publish`, { method: "POST" });
 
-export type BulkAction = "submit-review" | "publish";
+/**
+ * Newest versions students cannot meet yet. Drafts, and versions sent to
+ * review before that step was removed.
+ */
+const UNPUBLISHED_STATUSES = ["DRAFT", "UNDER_REVIEW", "APPROVED"] as const;
 
-/** The status a question must have for the action to apply to it. */
-export const BULK_FROM = { "submit-review": "DRAFT", publish: "APPROVED" } as const;
+export type BulkFilters = Pick<QuestionListFilters, "taxonomyVersionId" | "skillId" | "search">;
 
-const BULK_SIZE = 100;
+export async function countUnpublished(filters: BulkFilters): Promise<number> {
+  const lists = await Promise.all(
+    UNPUBLISHED_STATUSES.map((status) =>
+      listQuestions({ ...filters, status, limit: 1, offset: 0 }),
+    ),
+  );
+  return lists.reduce((total, { page }) => total + page.total, 0);
+}
 
 /**
- * Applies the action to every question matching the filters, a slice at a
- * time. A moved question leaves the filtered list, so the next slice starts
- * after the refused ones only. Returns how many moved and why others did not.
+ * Half of what the API accepts: the web server drops a request after 30
+ * seconds, and a slice must finish well within that on a busy database.
  */
-export async function moveAllVersions(
-  action: BulkAction,
-  filters: Pick<QuestionListFilters, "taxonomyVersionId" | "skillId" | "search">,
-  onProgress?: (moved: number) => void,
-): Promise<{ moved: number; refused: Record<string, number> }> {
-  const refused: Record<string, number> = {};
-  let moved = 0;
-  let offset = 0;
-  for (;;) {
-    const { items } = await listQuestions({
-      ...filters,
-      status: BULK_FROM[action],
-      order: "CODE",
-      limit: BULK_SIZE,
-      offset,
-    });
-    if (items.length === 0) return { moved, refused };
-    const { results } = await api<{ results: BulkOutcome[] }>(
-      `/admin/question-versions/bulk/${action}`,
-      { method: "POST", body: { versionIds: items.map((item) => item.latestVersion.id) } },
-    );
-    for (const { error } of results) {
-      if (error === null) {
-        moved += 1;
-      } else {
-        refused[error] = (refused[error] ?? 0) + 1;
-        offset += 1;
+const BULK_SIZE = 50;
+
+export interface BulkResult {
+  published: number;
+  /** Error code → how many questions it refused. */
+  refused: Record<string, number>;
+}
+
+/**
+ * Publishes every unpublished question matching the filters, a slice at a
+ * time. A published question leaves its list, so the next slice starts after
+ * the refused ones only.
+ */
+export async function publishAll(
+  filters: BulkFilters,
+  onProgress?: (published: number) => void,
+): Promise<BulkResult> {
+  const result: BulkResult = { published: 0, refused: {} };
+  for (const status of UNPUBLISHED_STATUSES) {
+    let offset = 0;
+    for (;;) {
+      const { items } = await listQuestions({
+        ...filters,
+        status,
+        order: "CODE",
+        limit: BULK_SIZE,
+        offset,
+      });
+      if (items.length === 0) break;
+      const { results } = await api<{ results: BulkOutcome[] }>(
+        "/admin/question-versions/bulk/publish",
+        { method: "POST", body: { versionIds: items.map((item) => item.latestVersion.id) } },
+      );
+      for (const { error } of results) {
+        if (error === null) {
+          result.published += 1;
+        } else {
+          result.refused[error] = (result.refused[error] ?? 0) + 1;
+          offset += 1;
+        }
       }
+      onProgress?.(result.published);
     }
-    onProgress?.(moved);
   }
+  return result;
 }
 
 /* --------------------------- authoring context ---------------------------- */
